@@ -3,6 +3,7 @@
 Extensão do Chrome para a equipe de suporte da Next Fit.
 
 - Destaca com cores as conversas do Freshchat, por regras de **última mensagem** e/ou **tempo de espera**.
+- Ao lado de **tempoBase** aparece a data de início do cliente (coluna "Desde" do ADM), consultada sozinha em segundo plano. Clique nela para consultar de novo.
 - O botão **🔍 Buscar no ADM**, ao lado do campo emailUnidade, abre o painel ADM e cola o email do cliente na Pesquisa geral.
 - Aba **AVISOS**: no horário que você escolher, a tela do Freshchat fica coberta com uma cor e abre um popup com a sua mensagem (mais uma notificação do Windows).
 - Exporta e importa as configurações num arquivo `.json`.

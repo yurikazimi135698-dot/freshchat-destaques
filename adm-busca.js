@@ -23,7 +23,10 @@
     return null;
   }
 
+  const telaDeLogin = () => [...document.querySelectorAll('input[type=password]')].some(visivel);
+
   function acharCampo() {
+    if (telaDeLogin()) return null; // tela de login: não é a pesquisa
     // 1) pelo rótulo "Pesquisa geral" (o elemento mais interno que tem esse texto)
     const rotulos = [...document.querySelectorAll('label, legend, mat-label, span, div, p')]
       .filter((el) => normalizar(el.textContent).replace(/\*$/, '').trim() === 'pesquisa geral')
@@ -127,5 +130,94 @@
     }
   }
 
-  window.__fcAdmBusca = { buscar };
+  // ===================== Consulta da data "Desde" (usada numa aba separada, em segundo plano) =====================
+  function acharBotao(texto) {
+    const alvo = normalizar(texto);
+    const cands = [...document.querySelectorAll('button, a, [role=button], .v-btn')]
+      .filter((el) => normalizar(el.textContent) === alvo && visivel(el));
+    return cands[0] || null;
+  }
+
+  function totalTexto() {
+    const m = (document.body.innerText || '').match(/total de \d+ clientes?/i);
+    return m ? m[0] : '';
+  }
+
+  // Lê a tabela de clientes: código, empresa e a data da coluna "Desde"
+  function lerTabela() {
+    const cabecalhos = [...document.querySelectorAll('th, [role=columnheader]')];
+    const thDesde = cabecalhos.find((th) => normalizar(th.textContent).startsWith('desde'));
+    if (!thDesde) return null;
+    const cols = [...thDesde.parentElement.children];
+    const idx = (prefixo) => cols.findIndex((th) => normalizar(th.textContent).startsWith(prefixo));
+    const iDesde = cols.indexOf(thDesde), iCod = idx('cod'), iEmp = idx('empresa');
+    const tabela = thDesde.closest('table');
+    const linhas = [];
+    for (const tr of tabela ? tabela.querySelectorAll('tbody tr') : []) {
+      const tds = [...tr.children];
+      if (tds.length <= iDesde) continue;
+      const data = (tds[iDesde].textContent || '').match(/\d{2}\/\d{2}\/\d{4}/);
+      if (!data) continue;
+      linhas.push({
+        codigo: iCod >= 0 ? tds[iCod].textContent.trim() : '',
+        empresa: iEmp >= 0 ? tds[iEmp].textContent.trim() : '',
+        desde: data[0]
+      });
+    }
+    return linhas;
+  }
+
+  const retrato = () => totalTexto() + '|' + JSON.stringify(lerTabela() || []);
+
+  // Espera a tela parar de mudar (por "quieto" ms), até "max" ms
+  async function esperarQuieto(quieto, max) {
+    const fim = Date.now() + max;
+    let ultimo = retrato(), desde = Date.now();
+    while (Date.now() < fim) {
+      await esperar(300);
+      const agora = retrato();
+      if (agora !== ultimo) { ultimo = agora; desde = Date.now(); }
+      else if (Date.now() - desde >= quieto) return;
+    }
+  }
+
+  async function consultar(email) {
+    let input = null;
+    const inicio = Date.now();
+    while (!input && Date.now() - inicio < 20000) {
+      input = acharCampo();
+      if (!input) await esperar(300);
+    }
+    if (!input) {
+      const txt = normalizar(document.body.innerText || '');
+      return { ok: false, erro: telaDeLogin() || /senha|entrar|login|acessar/.test(txt) ? 'login' : 'campo' };
+    }
+    await esperarQuieto(1200, 8000); // deixa a lista inicial terminar de carregar
+    if (lerTabela() === null) {
+      // ainda sem a tabela: espera mais um pouco
+      const lim = Date.now() + 10000;
+      while (lerTabela() === null && Date.now() < lim) await esperar(300);
+      if (lerTabela() === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela' };
+    }
+    const antes = retrato();
+    colar(input, email);
+    await esperar(300);
+    const aplicar = acharBotao('Aplicar filtros');
+    if (aplicar) aplicar.click();
+    else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    // espera o resultado mudar e assentar
+    const fim = Date.now() + 20000;
+    let ultimo = antes, desde = Date.now();
+    while (Date.now() < fim) {
+      await esperar(300);
+      const agora = retrato();
+      if (agora !== ultimo) { ultimo = agora; desde = Date.now(); continue; }
+      if (agora !== antes && Date.now() - desde >= 1000) break;
+    }
+    const linhas = lerTabela();
+    if (linhas === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela' };
+    return { ok: true, linhas, total: totalTexto() };
+  }
+
+  window.__fcAdmBusca = { buscar, consultar };
 })();

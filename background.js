@@ -1,4 +1,5 @@
 const ADM_LISTA = 'https://adm.nextfit.com.br/cliente/lista';
+const abasDeConsulta = new Set(); // abas abertas só para consultar a data "Desde"
 
 // Espera a aba estar no ADM e terminar de carregar (ou desiste depois de 30 s)
 function esperarCarregar(tabId) {
@@ -38,7 +39,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg?.tipo !== 'abrirAdm' || !msg.email) return;
   (async () => {
     try {
-      const abas = await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' });
+      const abas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' })).filter((a) => !abasDeConsulta.has(a.id));
       let aba = abas.find((a) => a.url && new URL(a.url).pathname === '/cliente/lista') ||
                 abas.find((a) => a.url && a.url.includes('/cliente/lista')) || abas[0];
       if (aba) {
@@ -205,4 +206,63 @@ chrome.runtime.onMessage.addListener((msg, _s, responder) => {
     enviarParaAbas({ tipo: 'fecharAviso', id: msg.id }).then(() => responder({ ok: true }));
     return true;
   }
+});
+
+
+// ================= Data de início do cliente ("Desde" no ADM) =================
+const VALIDADE_DESDE = 12 * 60 * 60 * 1000; // guarda o resultado por 12 h
+let filaDesde = Promise.resolve();
+const emAndamento = new Map();
+
+async function executarConsultaDesde(email) {
+  const janela = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  const aba = await chrome.tabs.create({ url: 'about:blank', active: false, ...(janela ? { windowId: janela.id } : {}) });
+  abasDeConsulta.add(aba.id);
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    await chrome.tabs.update(aba.id, { url: ADM_LISTA });
+    await new Promise((r) => setTimeout(r, 300));
+    await esperarCarregar(aba.id);
+    const atual = await chrome.tabs.get(aba.id);
+    if (!/^https:\/\/adm\.nextfit\.com\.br\//.test(atual.url || '')) return { ok: false, erro: 'login' };
+    await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['adm-busca.js'] });
+    const [r] = await chrome.scripting.executeScript({
+      target: { tabId: aba.id },
+      func: (e) => window.__fcAdmBusca.consultar(e),
+      args: [email]
+    });
+    return r && r.result ? r.result : { ok: false, erro: 'sem resposta' };
+  } catch (e) {
+    return { ok: false, erro: String(e.message || e) };
+  } finally {
+    abasDeConsulta.delete(aba.id);
+    chrome.tabs.remove(aba.id).catch(() => {});
+  }
+}
+
+async function consultarDesde(email, forcar) {
+  const chave = email.toLowerCase();
+  const { desdeCache = {} } = await chrome.storage.local.get('desdeCache');
+  const c = desdeCache[chave];
+  if (!forcar && c && Date.now() - c.ts < VALIDADE_DESDE) return { ...c.res, doCache: true };
+  if (emAndamento.has(chave)) return emAndamento.get(chave);
+  // uma consulta por vez (cada uma usa sua própria aba)
+  const p = (filaDesde = filaDesde.then(() => executarConsultaDesde(email))).then(async (res) => {
+    if (res.ok) {
+      const { desdeCache: atual = {} } = await chrome.storage.local.get('desdeCache');
+      atual[chave] = { ts: Date.now(), res };
+      // limpa entradas velhas
+      for (const k of Object.keys(atual)) if (Date.now() - atual[k].ts > VALIDADE_DESDE) delete atual[k];
+      await chrome.storage.local.set({ desdeCache: atual });
+    }
+    return res;
+  }).finally(() => emAndamento.delete(chave));
+  emAndamento.set(chave, p);
+  return p;
+}
+
+chrome.runtime.onMessage.addListener((msg, _s, responder) => {
+  if (msg?.tipo !== 'consultarDesde' || !msg.email) return;
+  consultarDesde(msg.email, !!msg.forcar).then(responder, (e) => responder({ ok: false, erro: String(e) }));
+  return true;
 });
