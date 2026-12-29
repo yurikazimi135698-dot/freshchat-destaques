@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; width: 480px; margin: 0; padding: 14px; color: #222; font-size: 13px; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  .topo { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .check { display: flex; align-items: center; gap: 6px; }
+  .regra { border: 1px solid #ddd; border-left: 6px solid var(--cor, #d00000); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
+  .linha { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .linha label { font-size: 11px; color: #555; display: block; margin-bottom: 2px; }
+  .campo { flex: 1; }
+  input[type=text], input[type=number], select { width: 100%; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; }
+  input[type=color] { width: 44px; height: 30px; padding: 0; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+  .nome { font-weight: 600; }
+  .acoes { display: flex; gap: 4px; margin-left: auto; }
+  .acoes button { border: 1px solid #ccc; background: #fff; border-radius: 5px; cursor: pointer; padding: 2px 7px; font-size: 12px; }
+  .acoes .del { color: #b00; }
+  .dica { font-size: 11px; color: #777; margin-top: 6px; }
+  .bt { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  #add { background: #eee; color: #222; margin-bottom: 8px; }
+  #salvar { background: #1f6feb; color: #fff; }
+  .backup { display: flex; gap: 8px; margin-top: 10px; }
+  .backup button { flex: 1; padding: 7px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  #atualiza { border-radius: 8px; padding: 10px; margin-bottom: 10px; font-size: 12px; line-height: 1.45; }
+  #atualiza.nova { background: #e8f5e9; border: 1px solid #1a7f37; }
+  #atualiza.ok { background: #f3f4f6; border: 1px solid #ddd; color: #555; }
+  #atualiza.erro { background: #fff4e5; border: 1px solid #b26b00; }
+  #atualiza .bts { display: flex; gap: 6px; margin-top: 8px; }
+  #atualiza button { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; font-weight: 600; font-size: 12px; }
+  #atualiza button.prim { background: #1a7f37; color: #fff; border-color: #1a7f37; }
+  .versao { font-size: 11px; color: #999; font-weight: 400; margin-left: 6px; }
+  #ok { font-size: 12px; color: #1a7f37; text-align: center; margin-top: 6px; min-height: 14px; }
+</style>
+</head>
+<body>
+  <h1>Destaques do Freshchat <span class="versao" id="versao"></span></h1>
+  <div class="topo">
+    <label class="check"><input type="checkbox" id="ativo"> Extensão ligada</label>
+    <label class="check"><input type="checkbox" id="mostrarSelo"> Selo de status</label>
+    <label class="check"><input type="checkbox" id="debug"> Diagnóstico (F12)</label>
+  </div>
+  <div id="atualiza" style="display:none"></div>
+  <div id="regras"></div>
+  <button class="bt" id="add">+ Nova regra</button>
+  <button class="bt" id="salvar">Salvar</button>
+  <div id="ok"></div>
+  <div class="backup">
+    <button id="exportar" title="Baixa um arquivo com todas as regras e opções">⬇ Exportar configurações</button>
+    <button id="importar" title="Carrega as regras e opções de um arquivo exportado">⬆ Importar configurações</button>
+  </div>
+  <input type="file" id="arquivo" accept=".json,application/json" style="display:none">
+  <div class="dica">Deixe <b>Texto</b> ou <b>Minutos</b> em branco para não usar essa condição. Se as duas estiverem preenchidas, as duas precisam ser verdadeiras. A primeira regra da lista que bater define a cor; use ▲▼ para mudar a prioridade.</div>
+
+  <template id="tpl">
+    <div class="regra">
+      <div class="linha">
+        <label class="check"><input type="checkbox" class="f-ativa"></label>
+        <input type="text" class="f-nome nome" placeholder="Nome da regra">
+        <div class="acoes">
+          <button class="up" title="Subir">▲</button>
+          <button class="down" title="Descer">▼</button>
+          <button class="del" title="Excluir">✕</button>
+        </div>
+      </div>
+      <div class="linha">
+        <div class="campo"><label>Texto da última mensagem</label><input type="text" class="f-texto" placeholder="ex: LIGA 20"></div>
+        <div style="width:118px"><label>Comparar</label><select class="f-modo"><option value="palavra">Palavra</option><option value="exato">Exata</option><option value="contem">Qualquer parte</option></select></div>
+        <div style="width:90px"><label>Minutos ≥</label><input type="number" min="0" class="f-minutos" placeholder="ex: 20"></div>
+      </div>
+      <div class="linha">
+        <div class="campo"><label>Só nos filtros (separe com ;)</label><input type="text" class="f-filtro" placeholder="vazio = qualquer filtro"></div>
+        <div><label>Cor</label><input type="color" class="f-cor"></div>
+        <div><label>Piscar</label><input type="checkbox" class="f-piscar"></div>
+      </div>
+    </div>
+  </template>
+  <script src="popup.js"></script>
+</body>
+</html>

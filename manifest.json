@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "Freshchat Destaques - Next Fit",
+  "version": "2.4.0",
+  "description": "Destaca conversas do Freshchat por regras de última mensagem e tempo de espera, e busca o email do cliente no ADM Next Fit.",
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "alarms"
+  ],
+  "action": {
+    "default_title": "Freshchat Destaques",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.freshchat.com/*",
+        "https://*.myfreshworks.com/*"
+      ],
+      "js": [
+        "content.js",
+        "botao-adm.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://adm.nextfit.com.br/*"
+      ],
+      "js": [
+        "adm-busca.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "popup.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://adm.nextfit.com.br/*",
+    "https://raw.githubusercontent.com/*"
+  ]
+}

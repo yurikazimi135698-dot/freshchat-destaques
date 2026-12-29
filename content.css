@@ -1,0 +1,12 @@
+.fc-dest-alerta {
+  background-color: color-mix(in srgb, var(--fc-cor, #d00000) 20%, white) !important;
+  box-shadow: inset 6px 0 0 var(--fc-cor, #d00000) !important;
+  outline: 2px solid var(--fc-cor, #d00000) !important;
+  outline-offset: -2px;
+}
+.fc-dest-alerta * { background-color: transparent !important; }
+.fc-dest-alerta.fc-dest-pisca { animation: fcDestPulse 1.6s ease-in-out infinite; }
+@keyframes fcDestPulse {
+  0%, 100% { background-color: color-mix(in srgb, var(--fc-cor, #d00000) 18%, white); }
+  50%      { background-color: color-mix(in srgb, var(--fc-cor, #d00000) 45%, white); }
+}
