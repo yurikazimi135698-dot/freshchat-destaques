@@ -78,9 +78,11 @@
     if (!res) return { txt: '⏳ buscando data de início...', tit: 'Consultando o ADM em segundo plano', cor: '#6b7280', fundo: '#f3f4f6' };
     if (!res.ok) {
       const login = res.erro === 'login' || res.erro === 'campo' || res.erro === 'tabela';
+      const motivo = { login: 'o ADM pediu login', campo: 'não achei o campo "Pesquisa geral"', tabela: 'não achei a tabela com a coluna "Desde"' }[res.erro] || res.erro;
       return {
-        txt: login ? '⚠ Entre no ADM para ver a data' : '⚠ Não consegui consultar',
-        tit: (login ? 'Faça login no ADM neste Chrome. ' : 'Erro: ' + res.erro + '. ') + 'Clique para tentar de novo.',
+        txt: res.erro === 'login' ? '⚠ Abra o ADM logado para ver a data' : '⚠ Não consegui ler a data',
+        tit: 'Motivo: ' + motivo + (res.detalhe ? ' (' + res.detalhe + ')' : '') + (res.url ? '\nPágina: ' + res.url : '') +
+          (res.erro === 'login' ? '\n\nDeixe uma aba do ADM aberta e logada neste Chrome e clique aqui para tentar de novo.' : '\n\nClique para tentar de novo.'),
         cor: '#92400e', fundo: '#fef3c7'
       };
     }

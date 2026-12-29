@@ -214,29 +214,60 @@ const VALIDADE_DESDE = 12 * 60 * 60 * 1000; // guarda o resultado por 12 h
 let filaDesde = Promise.resolve();
 const emAndamento = new Map();
 
-async function executarConsultaDesde(email) {
-  const janela = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-  const aba = await chrome.tabs.create({ url: 'about:blank', active: false, ...(janela ? { windowId: janela.id } : {}) });
-  abasDeConsulta.add(aba.id);
-  try {
+// Abre uma aba para a consulta. Se você já tem o ADM aberto e logado, DUPLICA essa aba
+// (a cópia leva o login junto, porque o ADM guarda o login por aba). Senão, abre uma aba nova.
+async function abrirAbaDeConsulta() {
+  const anteriores = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const ativaAntes = anteriores[0];
+  const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
+    .filter((a) => !abasDeConsulta.has(a.id) && !/\/login/.test(a.url || ''));
+  const origem = admAbertas.find((a) => (a.url || '').includes('/cliente')) || admAbertas[0];
+  let aba;
+  if (origem) {
+    aba = await chrome.tabs.duplicate(origem.id);
+    abasDeConsulta.add(aba.id);
+    // a cópia abre na frente: devolve o foco para onde você estava
+    if (ativaAntes) await chrome.tabs.update(ativaAntes.id, { active: true }).catch(() => {});
+    else await chrome.tabs.update(origem.id, { active: true }).catch(() => {});
+    await esperarCarregar(aba.id);
+    await chrome.tabs.update(aba.id, { url: ADM_LISTA, active: false });
+    await new Promise((r) => setTimeout(r, 400));
+  } else {
+    const janela = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    aba = await chrome.tabs.create({ url: 'about:blank', active: false, ...(janela ? { windowId: janela.id } : {}) });
+    abasDeConsulta.add(aba.id);
     await new Promise((r) => setTimeout(r, 300));
     await chrome.tabs.update(aba.id, { url: ADM_LISTA });
     await new Promise((r) => setTimeout(r, 300));
+  }
+  return { aba, duplicada: !!origem };
+}
+
+async function executarConsultaDesde(email) {
+  let aba = null, duplicada = false;
+  try {
+    ({ aba, duplicada } = await abrirAbaDeConsulta());
     await esperarCarregar(aba.id);
     const atual = await chrome.tabs.get(aba.id);
-    if (!/^https:\/\/adm\.nextfit\.com\.br\//.test(atual.url || '')) return { ok: false, erro: 'login' };
+    if (!/^https:\/\/adm\.nextfit\.com\.br\//.test(atual.url || '') || /\/login/.test(atual.url || '')) {
+      return { ok: false, erro: 'login', detalhe: duplicada ? 'o ADM pediu login até na cópia da sua aba' : 'nenhuma aba do ADM aberta e logada', url: atual.url };
+    }
     await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['adm-busca.js'] });
     const [r] = await chrome.scripting.executeScript({
       target: { tabId: aba.id },
       func: (e) => window.__fcAdmBusca.consultar(e),
       args: [email]
     });
-    return r && r.result ? r.result : { ok: false, erro: 'sem resposta' };
+    const res = r && r.result ? r.result : { ok: false, erro: 'sem resposta' };
+    if (!res.ok) { res.url = atual.url; res.duplicada = duplicada; }
+    return res;
   } catch (e) {
     return { ok: false, erro: String(e.message || e) };
   } finally {
-    abasDeConsulta.delete(aba.id);
-    chrome.tabs.remove(aba.id).catch(() => {});
+    if (aba) {
+      abasDeConsulta.delete(aba.id);
+      chrome.tabs.remove(aba.id).catch(() => {});
+    }
   }
 }
 

@@ -146,17 +146,25 @@
   // Lê a tabela de clientes: código, empresa e a data da coluna "Desde"
   function lerTabela() {
     const cabecalhos = [...document.querySelectorAll('th, [role=columnheader]')];
-    const thDesde = cabecalhos.find((th) => normalizar(th.textContent).startsWith('desde'));
+    // os ícones do ADM são texto (ex.: "arrow_downward"), por isso procura a palavra no meio do texto
+    const semIcones = (el) => {
+      const c = el.cloneNode(true);
+      c.querySelectorAll('i, svg, .material-icons, .v-icon, .mdi, [class*="icon"]').forEach((x) => x.remove());
+      return normalizar(c.textContent).replace(/\b(arrow_(upward|downward)|expand_(more|less)|sort)\b/g, ' ');
+    };
+    const tem = (el, palavra) => new RegExp('(^|[^a-z])' + palavra).test(semIcones(el));
+    const thDesde = cabecalhos.find((th) => tem(th, 'desde'));
     if (!thDesde) return null;
     const cols = [...thDesde.parentElement.children];
-    const idx = (prefixo) => cols.findIndex((th) => normalizar(th.textContent).startsWith(prefixo));
+    const idx = (prefixo) => cols.findIndex((th) => tem(th, prefixo));
     const iDesde = cols.indexOf(thDesde), iCod = idx('cod'), iEmp = idx('empresa');
     const tabela = thDesde.closest('table');
     const linhas = [];
     for (const tr of tabela ? tabela.querySelectorAll('tbody tr') : []) {
       const tds = [...tr.children];
-      if (tds.length <= iDesde) continue;
-      const data = (tds[iDesde].textContent || '').match(/\d{2}\/\d{2}\/\d{4}/);
+      // pega a data da coluna "Desde"; se as colunas estiverem deslocadas, usa a primeira data da linha
+      let data = tds[iDesde] && (tds[iDesde].textContent || '').match(/\d{2}\/\d{2}\/\d{4}/);
+      if (!data) { const td = tds.find((t) => /\d{2}\/\d{2}\/\d{4}/.test(t.textContent || '')); data = td && td.textContent.match(/\d{2}\/\d{2}\/\d{4}/); }
       if (!data) continue;
       linhas.push({
         codigo: iCod >= 0 ? tds[iCod].textContent.trim() : '',
