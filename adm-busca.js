@@ -4,7 +4,10 @@
 (() => {
   'use strict';
 
-  if (window.__fcAdmBusca) return; // já carregado nesta página
+  // já carregado nesta página NESTA versão (depois de atualizar a extensão, carrega a versão nova por cima)
+  let VERSAO = '';
+  try { VERSAO = chrome.runtime.getManifest().version; } catch (_) {}
+  if (window.__fcAdmBusca && window.__fcAdmBusca.versao === VERSAO) return;
 
   const normalizar = (s) =>
     (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -310,5 +313,5 @@
     return { ok: true, linhas, total: totalTexto() };
   }
 
-  window.__fcAdmBusca = { buscar, aplicarBusca, lerResultado };
+  window.__fcAdmBusca = { buscar, aplicarBusca, lerResultado, versao: VERSAO };
 })();

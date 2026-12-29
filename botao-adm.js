@@ -75,12 +75,12 @@
   const resultados = new Map(); // email -> { estado, res }
 
   function formatar(res) {
-    if (!res) return { txt: '⏳ buscando data de início...', tit: 'Consultando o ADM em segundo plano', cor: '#6b7280', fundo: '#f3f4f6' };
+    if (!res) return { txt: '⏳ buscando...', tit: 'Consultando o ADM em segundo plano', cor: '#6b7280', fundo: '#f3f4f6' };
     if (!res.ok) {
       const login = res.erro === 'login' || res.erro === 'campo' || res.erro === 'tabela';
       const motivo = { login: 'o ADM pediu login', campo: 'não achei o campo "Pesquisa geral"', tabela: 'não achei a tabela com a coluna "Desde"', 'filtro-perdido': 'o ADM recarregou e perdeu a pesquisa do email' }[res.erro] || res.erro;
       return {
-        txt: res.erro === 'login' ? '⚠ Abra o ADM logado para ver a data' : '⚠ Não consegui ler a data',
+        txt: res.erro === 'login' ? '⚠ Abra o ADM logado' : '⚠ Erro ao ler a data',
         tit: 'Motivo: ' + motivo + (res.detalhe ? ' (' + res.detalhe + ')' : '') + (res.url ? '\nPágina: ' + res.url : '') +
           (res.diag ? '\nDiagnóstico: ' + JSON.stringify(res.diag) : '') +
           (res.erro === 'login' ? '\n\nDeixe uma aba do ADM aberta e logada neste Chrome e clique aqui para tentar de novo.' : '\n\nClique para tentar de novo.'),
@@ -88,10 +88,14 @@
       };
     }
     const linhas = res.linhas || [];
-    if (!linhas.length) return { txt: '📅 Não encontrado no ADM', tit: 'Nenhum cliente com esse email (situações do filtro padrão). Clique para consultar de novo.', cor: '#6b7280', fundo: '#f3f4f6' };
-    const tit = linhas.map((l) => '#' + l.codigo + ' ' + l.empresa + ': desde ' + l.desde).join('\n') + '\n\nClique para consultar de novo.';
-    if (linhas.length === 1) return { txt: '📅 Cliente desde ' + linhas[0].desde, tit, cor: '#065f46', fundo: '#d1fae5' };
-    return { txt: '📅 Desde ' + linhas.map((l) => l.desde + ' (#' + l.codigo + ')').join(' · '), tit, cor: '#065f46', fundo: '#d1fae5' };
+    if (!linhas.length) return { txt: '📅 Não encontrado', tit: 'Nenhum cliente com esse email no ADM (situações do filtro padrão).\n\nClique para consultar de novo.', cor: '#6b7280', fundo: '#f3f4f6' };
+    // mais antiga primeiro
+    const chave = (d) => d.split('/').reverse().join('');
+    const ordem = linhas.slice().sort((x, y) => chave(x.desde).localeCompare(chave(y.desde)));
+    const tit = (linhas.length > 1 ? linhas.length + ' unidades com esse email (mais antiga primeiro):\n' : '') +
+      ordem.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '')).join('\n') + '\n\nClique para consultar de novo.';
+    if (linhas.length === 1) return { txt: '📅 Desde ' + linhas[0].desde, tit, cor: '#065f46', fundo: '#d1fae5' };
+    return { txt: '📅 Desde ' + ordem[0].desde + ' · ' + linhas.length + ' unid.', tit, cor: '#065f46', fundo: '#d1fae5' };
   }
 
   function pintar(el, res) {
@@ -126,9 +130,9 @@
     const s = document.createElement('span');
     s.className = 'fc-desde';
     s.dataset.email = email;
-    s.style.cssText = 'display:block;width:max-content;max-width:100%;box-sizing:border-box;margin:4px 0 2px 0;' +
-      'padding:2px 8px;font:600 11px/16px system-ui;border-radius:10px;cursor:pointer;' +
-      'white-space:normal;overflow-wrap:anywhere;text-align:left;';
+    s.style.cssText = 'display:inline-block;max-width:calc(100% - 34px);box-sizing:border-box;margin:0 0 0 8px;' +
+      'padding:0 7px;font:600 11px/16px system-ui;border-radius:10px;cursor:pointer;vertical-align:middle;' +
+      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;top:-1px;';
     s.addEventListener('mousedown', (e) => e.stopPropagation(), true);
     s.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); consultar(s.dataset.email, true); }, true);
     return s;
@@ -159,8 +163,9 @@
     return null;
   }
 
-  // O selo fica numa LINHA PRÓPRIA logo abaixo do valor de tempoBase.
-  // (Dentro do rótulo o Freshchat cortava o texto com "..." e o selo sumia.)
+  // O selo fica na MESMA LINHA do valor de tempoBase (ao lado do número), curto, numa linha só:
+  // - dentro do rótulo o Freshchat cortava com "..." e o selo sumia;
+  // - numa linha nova o painel não cresce e o selo ficava por cima do resto.
   function aplicarDesde() {
     const email = emailDaTela();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -173,9 +178,9 @@
     }
     const usados = new Set();
     for (const valor of valores) {
-      let selo = valor.nextElementSibling && valor.nextElementSibling.classList.contains('fc-desde') ? valor.nextElementSibling : null;
+      let selo = valor.querySelector(':scope > .fc-desde');
       if (!email) { if (selo) selo.remove(); continue; }
-      if (!selo) { selo = criarSelo(email); valor.after(selo); }
+      if (!selo) { selo = criarSelo(email); valor.appendChild(selo); }
       usados.add(selo);
       if (selo.dataset.email !== email) selo.dataset.email = email;
       const r = resultados.get(email);

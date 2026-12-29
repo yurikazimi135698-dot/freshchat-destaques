@@ -503,6 +503,11 @@ async function executarConsultaDesde(email) {
     if (!/^https:\/\/adm\.nextfit\.com\.br\//.test(atual.url || '') || /\/login/.test(atual.url || '')) {
       return { ok: false, erro: 'login', detalhe: duplicada ? 'o ADM pediu login até na cópia da sua aba' : 'nenhuma aba do ADM aberta e logada', url: atual.url };
     }
+    // marca SÓ esta janelinha de consulta para observar os dados do ADM (e liga o observador já nesta página)
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: () => sessionStorage.setItem('__fcConsulta', '1') });
+      await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', files: ['adm-rede.js'] });
+    } catch (_) {}
     // etapa 1 (colar + aplicar) e etapa 2 (ler), aguentando o ADM recarregar a página no meio
     let res = null;
     for (let rodada = 0; rodada < 3; rodada++) {

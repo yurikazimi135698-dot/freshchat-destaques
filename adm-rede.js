@@ -2,7 +2,10 @@
 // Só OBSERVA as respostas de dados (JSON) que o próprio ADM pede ao servidor, sem alterar nada.
 // Serve para a extensão aprender qual pedido traz a lista de clientes e, depois,
 // consultar a data "Desde" direto, sem abrir janela nem mexer na tela.
+// IMPORTANTE: só liga nas janelinhas de consulta que a própria extensão abre (marcadas com __fcConsulta).
+// Nas suas abas do ADM e na aba do "Buscar no ADM" não faz nada.
 (() => {
+  try { if (sessionStorage.getItem('__fcConsulta') !== '1') return; } catch (_) { return; }
   if (window.__fcRede) return;
   const registro = [];
   window.__fcRede = registro;
