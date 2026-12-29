@@ -546,15 +546,15 @@ async function consultarDesde(email, forcar) {
   const chave = email.toLowerCase();
   const { desdeCache = {} } = await chrome.storage.local.get('desdeCache');
   const c = desdeCache[chave];
-  if (!forcar && c && Date.now() - c.ts < VALIDADE_DESDE) return { ...c.res, doCache: true };
+  const validade = c && c.res && (c.res.linhas || []).length ? VALIDADE_DESDE : 10 * 60 * 1000; // "não encontrado": só 10 min
+  if (!forcar && c && Date.now() - c.ts < validade) return { ...c.res, doCache: true };
   if (emAndamento.has(chave)) return emAndamento.get(chave);
   // 1º tenta a consulta rápida; se não der (ou não achar ninguém), confirma pela tela.
   // As consultas pela tela vão uma por vez (cada uma usa sua própria janela).
   const pelaTela = () => (filaDesde = filaDesde.then(() => executarConsultaDesde(email)));
   const p = consultaRapida(email).catch(() => null)
-    // lista vazia no ADM = ninguém com esse email (confiável). Lista com gente mas nenhum com esse
-    // email = algo estranho: confirma pela tela.
-    .then((r) => (r && r.ok && (r.linhas.length || r.brutos === 0) ? r : pelaTela()))
+    // só aceita a consulta rápida quando ela ACHA o cliente; se vier vazia, confirma pela tela
+    .then((r) => (r && r.ok && r.linhas.length ? r : pelaTela()))
     .then(async (res) => {
     if (res.ok) {
       const { desdeCache: atual = {} } = await chrome.storage.local.get('desdeCache');

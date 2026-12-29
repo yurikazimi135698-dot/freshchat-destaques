@@ -95,7 +95,7 @@
     const tit = (linhas.length > 1 ? linhas.length + ' unidades com esse email (mais antiga primeiro):\n' : '') +
       ordem.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '')).join('\n') + '\n\nClique para consultar de novo.';
     if (linhas.length === 1) return { txt: '📅 Desde ' + linhas[0].desde, tit, cor: '#065f46', fundo: '#d1fae5' };
-    return { txt: '📅 Desde ' + ordem[0].desde + ' · ' + linhas.length + ' unid.', tit, cor: '#065f46', fundo: '#d1fae5' };
+    return { txt: '📅 ' + ordem[0].desde + ' · ' + linhas.length + ' unid.', tit, cor: '#065f46', fundo: '#d1fae5' };
   }
 
   function pintar(el, res) {
@@ -114,7 +114,7 @@
     atualizarSelos(email);
     chrome.runtime.sendMessage({ tipo: 'consultarDesde', email, forcar }, (res) => {
       void chrome.runtime.lastError;
-      resultados.set(email, { estado: 'pronto', res: res || { ok: false, erro: 'sem resposta' } });
+      resultados.set(email, { estado: 'pronto', res: res || { ok: false, erro: 'sem resposta' }, ts: Date.now() });
       if (!res || !res.ok) console.warn('[Freshchat Destaques] data de início: falhou', email, res);
       atualizarSelos(email);
     });
@@ -130,9 +130,9 @@
     const s = document.createElement('span');
     s.className = 'fc-desde';
     s.dataset.email = email;
-    s.style.cssText = 'display:inline-block;max-width:calc(100% - 34px);box-sizing:border-box;margin:0 0 0 8px;' +
-      'padding:0 7px;font:600 11px/16px system-ui;border-radius:10px;cursor:pointer;vertical-align:middle;' +
-      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;top:-1px;';
+    s.style.cssText = 'position:absolute;left:0;top:0;z-index:2;display:block;box-sizing:border-box;' +
+      'padding:1px 8px;font-weight:600;font-family:system-ui,sans-serif;line-height:1.35;border-radius:10px;' +
+      'cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
     s.addEventListener('mousedown', (e) => e.stopPropagation(), true);
     s.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); consultar(s.dataset.email, true); }, true);
     return s;
@@ -163,9 +163,52 @@
     return null;
   }
 
-  // O selo fica na MESMA LINHA do valor de tempoBase (ao lado do número), curto, numa linha só:
-  // - dentro do rótulo o Freshchat cortava com "..." e o selo sumia;
-  // - numa linha nova o painel não cresce e o selo ficava por cima do resto.
+  // Primeiro texto do valor (o "25"), sem contar o selo
+  function textoDoValor(valor) {
+    const w = document.createTreeWalker(valor, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) if (n.nodeValue.trim() && !n.parentElement.closest('.fc-desde')) return n;
+    return null;
+  }
+
+  // O "campo inteiro": sobe a partir do valor até achar um bloco com largura boa
+  // (o elemento do "25" tem só a largura do número; dentro dele o selo ficava espremido)
+  function linhaDoCampo(valor) {
+    let el = valor.parentElement;
+    while (el && el !== document.body && el.getBoundingClientRect().width < 170) el = el.parentElement;
+    return el && el !== document.body ? el : valor.parentElement;
+  }
+
+  // Coloca o selo logo à direita do número, na mesma linha, sem mudar a altura do painel.
+  // Usa o mesmo tamanho de letra do painel e a largura que sobra até a borda do campo.
+  function posicionar(selo, valor, linha) {
+    const tn = textoDoValor(valor);
+    if (!tn) return;
+    const fonte = getComputedStyle(valor).fontSize || '13px';
+    if (selo.style.fontSize !== fonte) selo.style.fontSize = fonte;
+    const rg = document.createRange();
+    rg.selectNodeContents(tn);
+    const t = rg.getBoundingClientRect();
+    const l = linha.getBoundingClientRect();
+    if (!t.width || !l.width) return;
+    const esq = Math.round(t.right - l.left + 8);
+    const larg = Math.max(60, Math.floor(l.width - esq - 4));
+    const alt = selo.offsetHeight || t.height;
+    const topo = Math.round(t.top - l.top + (t.height - alt) / 2);
+    if (selo.style.left !== esq + 'px') selo.style.left = esq + 'px';
+    if (selo.style.top !== topo + 'px') selo.style.top = topo + 'px';
+    if (selo.style.maxWidth !== larg + 'px') selo.style.maxWidth = larg + 'px';
+  }
+
+  // Refaz a consulta de "não encontrado" (10 min) e de erro (2 min) em vez de guardar para sempre
+  function precisaRefazer(r) {
+    if (!r || r.estado !== 'pronto') return false;
+    const idade = Date.now() - (r.ts || 0);
+    if (!r.res || !r.res.ok) return idade > 2 * 60 * 1000;
+    if (!(r.res.linhas || []).length) return idade > 10 * 60 * 1000;
+    return false;
+  }
+
   function aplicarDesde() {
     const email = emailDaTela();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -178,18 +221,28 @@
     }
     const usados = new Set();
     for (const valor of valores) {
-      let selo = valor.querySelector(':scope > .fc-desde');
+      const linha = linhaDoCampo(valor);
+      let selo = linha.querySelector(':scope > .fc-desde');
       if (!email) { if (selo) selo.remove(); continue; }
-      if (!selo) { selo = criarSelo(email); valor.appendChild(selo); }
+      if (!selo) {
+        if (getComputedStyle(linha).position === 'static') linha.style.position = 'relative';
+        selo = criarSelo(email);
+        linha.appendChild(selo);
+      }
       usados.add(selo);
       if (selo.dataset.email !== email) selo.dataset.email = email;
       const r = resultados.get(email);
-      if (!r) consultar(email, false);
+      if (!r || precisaRefazer(r)) consultar(email, false);
       else pintar(selo, r.res);
+      posicionar(selo, valor, linha);
     }
-    // tira selos que ficaram em lugar errado (ex.: versões antigas dentro do rótulo)
+    // tira selos que ficaram em lugar errado (ex.: de versões antigas)
     document.querySelectorAll('.fc-desde').forEach((el) => { if (!usados.has(el)) el.remove(); });
   }
+
+  // reposiciona se a janela/painel mudar de tamanho
+  window.addEventListener('resize', () => aplicarDesde());
+  setInterval(() => { if (document.querySelector('.fc-desde')) aplicarDesde(); }, 1500);
 
   let agendado = null;
   new MutationObserver(() => {

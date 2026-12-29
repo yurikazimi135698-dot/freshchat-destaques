@@ -301,8 +301,13 @@
       const agora = retrato();
       if (agora !== ultimo || carregando()) { ultimo = agora; desde = Date.now(); continue; }
       const quieto = Date.now() - desde;
-      if (respostaChegou() ? quieto >= 350 : (Date.now() - inicio >= 1000 && quieto >= 900)) {
-        if (lerTabela() !== null) break;
+      const tabela = lerTabela();
+      if (tabela === null) continue;
+      if (tabela.length) {
+        // achou linhas: pode ler logo que a tela parar de mudar
+        if (respostaChegou() ? quieto >= 350 : (Date.now() - inicio >= 1000 && quieto >= 900)) break;
+      } else if (Date.now() - inicio >= 4000 && quieto >= 1500) {
+        break; // tabela vazia: só conclui "nenhum cliente" depois de esperar bem
       }
     }
     const valor = normalizar((acharCampo() || input).value);

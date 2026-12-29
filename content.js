@@ -180,7 +180,7 @@
       document.body.appendChild(el);
     }
     const partes = Object.entries(contagem).map(([k, v]) => k + ': ' + v);
-    el.textContent = 'Destaques v2.7.3 | ' + (CONFIG.ativo ? 'cards: ' + totalCards +
+    el.textContent = 'Destaques v2.7.4 | ' + (CONFIG.ativo ? 'cards: ' + totalCards +
       ' | destacados: ' + destacados + (partes.length ? ' (' + partes.join(', ') + ')' : '') : 'desligado');
   }
 
