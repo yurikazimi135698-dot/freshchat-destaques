@@ -74,6 +74,20 @@
   // ===================== Data de início ("Desde") ao lado de tempoBase =====================
   const resultados = new Map(); // email -> { estado, res }
 
+  // Etapa do cliente pela data de início (dd/mm/aaaa), comparando só mês/ano:
+  // - Onboarding: começou no mês atual ou até 3 meses atrás;
+  // - Renovação: (fora do onboarding) o aniversário cai no mês atual ou nos próximos 2 meses.
+  function fcEtapa(desde, hoje) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(desde || '');
+    if (!m) return null;
+    const mes = Number(m[2]), ano = Number(m[3]);
+    const mesHoje = hoje.getMonth() + 1, anoHoje = hoje.getFullYear();
+    const mesesAtras = (anoHoje - ano) * 12 + (mesHoje - mes);
+    if (mesesAtras >= 0 && mesesAtras <= 3) return 'Onboarding';
+    if (mesesAtras > 3 && (mes - mesHoje + 12) % 12 <= 2) return 'Renovação';
+    return null;
+  }
+
   function formatar(res) {
     if (!res) return { txt: '⏳ buscando...', tit: 'Consultando o ADM em segundo plano', cor: '#6b7280', fundo: '#f3f4f6' };
     if (!res.ok) {
@@ -92,20 +106,44 @@
     // mais antiga primeiro
     const chave = (d) => d.split('/').reverse().join('');
     const ordem = linhas.slice().sort((x, y) => chave(x.desde).localeCompare(chave(y.desde)));
+    const hoje = new Date();
+    const comEtapa = ordem.map((l) => ({ ...l, etapa: fcEtapa(l.desde, hoje) }));
+    const etapas = ['Onboarding', 'Renovação'].filter((e) => comEtapa.some((l) => l.etapa === e));
     const tit = (linhas.length > 1 ? linhas.length + ' unidades com esse email (mais antiga primeiro):\n' : '') +
-      ordem.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '')).join('\n') + '\n\nClique para consultar de novo.';
+      comEtapa.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '') + (l.etapa ? '  ← ' + l.etapa.toUpperCase() : '')).join('\n') +
+      (etapas.length ? '\n\nOnboarding = começou há até 3 meses. Renovação = aniversário no mês atual ou nos próximos 2.' : '') +
+      '\n\nClique para consultar de novo.';
+    // com etiqueta: mostra a data da unidade que gerou a etiqueta, em vermelho
+    if (etapas.length) {
+      const alvo = comEtapa.find((l) => l.etapa === etapas[0]);
+      // texto curto para caber junto da etiqueta (a etiqueta vermelha já chama a atenção)
+      const txt = alvo.desde + (linhas.length > 1 ? ' +' + (linhas.length - 1) : '');
+      return { txt, tit, cor: '#b91c1c', fundo: '#fee2e2', etiquetas: etapas };
+    }
     if (linhas.length === 1) return { txt: '📅 Desde ' + linhas[0].desde, tit, cor: '#065f46', fundo: '#d1fae5' };
     return { txt: '📅 ' + ordem[0].desde + ' · ' + linhas.length + ' unid.', tit, cor: '#065f46', fundo: '#d1fae5' };
   }
 
   function pintar(el, res) {
     const f = formatar(res);
-    if (el.textContent === f.txt && el.title === f.tit) return; // nada mudou (evita repintar sem fim)
-    el.textContent = f.txt;
+    const assinatura = (f.etiquetas || []).join(',') + '|' + f.txt + '|' + f.tit;
+    if (el.dataset.assinatura === assinatura) return; // nada mudou (evita repintar sem fim)
+    el.dataset.assinatura = assinatura;
+    el.textContent = '';
+    // etiqueta primeiro, para nunca ser cortada se o painel for estreito
+    for (const e of f.etiquetas || []) {
+      const p = document.createElement('span');
+      p.textContent = e;
+      p.style.cssText = 'display:inline-block;margin-right:5px;padding:0 5px;border-radius:8px;background:#dc2626;color:#fff;' +
+        'font-size:.85em;font-weight:700;letter-spacing:.2px;vertical-align:baseline;';
+      el.appendChild(p);
+    }
+    el.appendChild(document.createTextNode(f.txt));
     el.title = f.tit;
     el.style.color = f.cor;
     el.style.background = f.fundo;
   }
+
 
   function consultar(email, forcar) {
     const atual = resultados.get(email);
