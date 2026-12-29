@@ -267,9 +267,14 @@ async function abrirAbaDeConsulta() {
     await criarJanela({ tabId: aba.id });
     if (ativaAntes) await chrome.tabs.update(ativaAntes.id, { active: true }).catch(() => {});
     if (janelaAtual) await chrome.windows.update(janelaAtual.id, { focused: true }).catch(() => {});
-    await esperarCarregar(aba.id);
-    await chrome.tabs.update(aba.id, { url: ADM_LISTA });
-    await new Promise((r) => setTimeout(r, 400));
+    // se a sua aba já estava na lista de clientes, a cópia já serve; senão vai direto para a lista
+    // (sem esperar a cópia carregar: o login já foi copiado junto)
+    let naLista = false;
+    try { naLista = new URL(origem.url).pathname.replace(/\/$/, '') === '/cliente/lista'; } catch (_) {}
+    if (!naLista) {
+      await chrome.tabs.update(aba.id, { url: ADM_LISTA });
+      await new Promise((r) => setTimeout(r, 150));
+    }
   } else {
     const jan = await criarJanela({ url: 'about:blank' });
     aba = jan.tabs[0];
@@ -303,6 +308,191 @@ async function rodarNaAba(tabId, func, args, repetirSeTrocar) {
 
 let abaEmUso = null; // aba de consulta aberta agora (para fechar mesmo se der erro no meio)
 
+// ================= Consulta RÁPIDA (direto nos dados do ADM, sem abrir janela) =================
+// Na primeira consulta pela tela, a extensão anota qual pedido do ADM trouxe a lista de clientes
+// ("receita"). Daí em diante pede esses dados direto, de dentro de uma aba do ADM já aberta e logada,
+// sem mexer na tela dela. Se algo mudar no ADM, volta sozinha para o jeito antigo e reaprende.
+
+// Roda na página do ADM (mundo da página). Monta a receita a partir do que o ADM pediu.
+function fcAprenderReceita(email, linhas) {
+  const em = email.trim().toLowerCase();
+  const pegar = (o, c) => c.reduce((a, k) => (a == null ? a : a[k]), o);
+  const andar = (o, cam, f, prof) => {
+    if (prof > 8 || o == null) return;
+    if (typeof o !== 'object') return f(o, cam);
+    for (const k of Object.keys(o)) andar(o[k], cam.concat(Array.isArray(o) ? Number(k) : k), f, (prof || 0) + 1);
+  };
+  const dois = (n) => String(n).padStart(2, '0');
+  const formas = (v) => {
+    const r = {};
+    if (typeof v === 'string') {
+      let m = v.match(/^(\d{2}\/\d{2}\/\d{4})/); if (m) r.texto = m[1];
+      m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) r.iso = m[3] + '/' + m[2] + '/' + m[1];
+      if (m && /T\d/.test(v)) { const d = new Date(v); if (!isNaN(d)) r.local = dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear(); }
+    } else if (typeof v === 'number' && v > 1e11 && v < 1e13) {
+      const d = new Date(v); r.local = dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear();
+    }
+    return r;
+  };
+  const trocar = (s, alvo, marca) => {
+    if (s == null) return s;
+    const baixo = s.toLowerCase(), a = alvo.toLowerCase();
+    let out = '', i = 0, j;
+    while ((j = baixo.indexOf(a, i)) >= 0) { out += s.slice(i, j) + marca; i = j + a.length; }
+    return out + s.slice(i);
+  };
+  const datas = linhas.map((l) => l.desde);
+  const reg = (window.__fcRede || []).slice().reverse();
+  for (const e of reg) {
+    if (e.status < 200 || e.status >= 300 || !e.t) continue;
+    let urlDec = e.url; try { urlDec = decodeURIComponent(e.url); } catch (_) {}
+    if (!urlDec.toLowerCase().includes(em) && !(e.body || '').toLowerCase().includes(em)) continue;
+    let json; try { json = JSON.parse(e.t); } catch (_) { continue; }
+    const caminhosEmail = [];
+    andar(json, [], (v, c) => { if (typeof v === 'string' && v.trim().toLowerCase() === em) caminhosEmail.push(c); }, 0);
+    for (const ce of caminhosEmail) {
+      const idxs = ce.map((k, i) => (typeof k === 'number' ? i : -1)).filter((i) => i >= 0);
+      for (const iArr of idxs) {
+        const registro = pegar(json, ce.slice(0, iArr + 1));
+        let caminhoData = null, modo = null;
+        andar(registro, [], (v, c) => {
+          if (caminhoData) return;
+          const f = formas(v);
+          for (const m of ['texto', 'iso', 'local']) if (f[m] && datas.includes(f[m])) { caminhoData = c; modo = m; return; }
+        }, 0);
+        if (!caminhoData) continue;
+        const desde = formas(pegar(registro, caminhoData))[modo];
+        const linha = linhas.find((l) => l.desde === desde) || {};
+        let caminhoCod = null, caminhoEmp = null;
+        andar(registro, [], (v, c) => {
+          const s = String(v).trim();
+          if (!caminhoCod && linha.codigo && s === String(linha.codigo).trim()) caminhoCod = c;
+          if (!caminhoEmp && linha.empresa && s.toLowerCase() === String(linha.empresa).trim().toLowerCase()) caminhoEmp = c;
+        }, 0);
+        // de onde vem o login (token) de cada cabeçalho, para usar sempre o atual
+        const fontes = {};
+        for (const [k, v] of Object.entries(e.headers || {})) {
+          const tok = String(v).replace(/^bearer\s+/i, '');
+          if (tok.length < 16) continue;
+          for (const st of ['sessionStorage', 'localStorage']) {
+            const s = window[st];
+            for (let i = 0; i < s.length && !fontes[k]; i++) {
+              const key = s.key(i), bruto = s.getItem(key) || '';
+              if (bruto === tok) fontes[k] = { st, key, cam: null, prefixo: String(v).slice(0, String(v).length - tok.length) };
+              else if (bruto.includes(tok)) {
+                try {
+                  let achou = null;
+                  andar(JSON.parse(bruto), [], (x, c) => { if (!achou && x === tok) achou = c; }, 0);
+                  if (achou) fontes[k] = { st, key, cam: achou, prefixo: String(v).slice(0, String(v).length - tok.length) };
+                } catch (_) {}
+              }
+            }
+          }
+        }
+        let url = trocar(e.url, encodeURIComponent(email), '__FC_EMAIL_ENC__');
+        url = trocar(url, email, '__FC_EMAIL__');
+        return {
+          ok: true,
+          receita: {
+            method: e.method, url, body: trocar(e.body, email, '__FC_EMAIL__'), headers: e.headers || {}, cred: e.cred,
+            fontes, lista: ce.slice(0, iArr), email: ce.slice(iArr + 1), data: caminhoData, modo, cod: caminhoCod, emp: caminhoEmp
+          }
+        };
+      }
+    }
+  }
+  return { ok: false, erro: 'não achei o pedido da lista entre ' + reg.length + ' respostas' };
+}
+
+// Roda na página do ADM (mundo da página). Consulta direto com a receita.
+async function fcConsultaRapida(R, email) {
+  const pegar = (o, c) => (c || []).reduce((a, k) => (a == null ? a : a[k]), o);
+  const dois = (n) => String(n).padStart(2, '0');
+  const formas = (v) => {
+    const r = {};
+    if (typeof v === 'string') {
+      let m = v.match(/^(\d{2}\/\d{2}\/\d{4})/); if (m) r.texto = m[1];
+      m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) r.iso = m[3] + '/' + m[2] + '/' + m[1];
+      if (m && /T\d/.test(v)) { const d = new Date(v); if (!isNaN(d)) r.local = dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear(); }
+    } else if (typeof v === 'number' && v > 1e11 && v < 1e13) {
+      const d = new Date(v); r.local = dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear();
+    }
+    return r;
+  };
+  if (/\/login/.test(location.pathname)) return { ok: false, erro: 'login' };
+  const preencher = (s) => (s == null ? s : s.split('__FC_EMAIL_ENC__').join(encodeURIComponent(email)).split('__FC_EMAIL__').join(email));
+  const headers = { ...R.headers };
+  for (const [k, f] of Object.entries(R.fontes || {})) {
+    try {
+      const bruto = window[f.st].getItem(f.key);
+      if (bruto == null) return { ok: false, erro: 'login' };
+      const v = f.cam ? pegar(JSON.parse(bruto), f.cam) : bruto;
+      if (typeof v === 'string' && v) headers[k] = f.prefixo + v;
+    } catch (_) {}
+  }
+  const ctrl = new AbortController();
+  const tempo = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(preencher(R.url), {
+      method: R.method, headers, credentials: R.cred || 'same-origin', signal: ctrl.signal,
+      body: R.method === 'GET' || R.method === 'HEAD' ? undefined : preencher(R.body)
+    });
+    if (!r.ok) return { ok: false, erro: 'api-' + r.status };
+    const json = await r.json();
+    const lista = R.lista.length ? pegar(json, R.lista) : json;
+    if (!Array.isArray(lista)) return { ok: false, erro: 'api-formato' };
+    const em = email.trim().toLowerCase();
+    const linhas = lista
+      .filter((x) => String(pegar(x, R.email) || '').trim().toLowerCase() === em)
+      .map((x) => ({
+        codigo: R.cod ? String(pegar(x, R.cod) ?? '') : '',
+        empresa: R.emp ? String(pegar(x, R.emp) ?? '') : '',
+        desde: formas(pegar(x, R.data))[R.modo] || ''
+      }))
+      .filter((l) => l.desde);
+    return { ok: true, linhas, rapida: true, brutos: lista.length };
+  } catch (e) {
+    return { ok: false, erro: 'api-' + String(e.name || e) };
+  } finally { clearTimeout(tempo); }
+}
+
+async function rodarNaPagina(tabId, func, args) {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args });
+  return r ? r.result : null;
+}
+
+// Tenta a consulta rápida numa aba do ADM já aberta e logada (sem mexer na tela dela).
+async function consultaRapida(email) {
+  const { admReceita } = await chrome.storage.local.get('admReceita');
+  if (!admReceita) return null;
+  const abas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
+    .filter((a) => !abasDeConsulta.has(a.id) && a.status === 'complete' && !/\/login/.test(a.url || ''));
+  for (const a of abas.slice(0, 3)) {
+    try {
+      const r = await rodarNaPagina(a.id, fcConsultaRapida, [admReceita, email]);
+      if (r && r.ok) return r;
+      if (r && r.erro === 'api-formato') { await chrome.storage.local.remove('admReceita'); return null; }
+    } catch (_) {}
+  }
+  return null;
+}
+
+// Depois de uma consulta pela tela que deu certo: aprende a receita e confere se ela dá o mesmo resultado.
+async function aprenderReceita(tabId, email, linhas) {
+  try {
+    const a = await rodarNaPagina(tabId, fcAprenderReceita, [email, linhas]);
+    if (!a || !a.ok) return { ok: false, erro: a && a.erro };
+    const teste = await rodarNaPagina(tabId, fcConsultaRapida, [a.receita, email]);
+    const igual = teste && teste.ok && teste.linhas.length === linhas.length &&
+      teste.linhas.every((l) => linhas.some((x) => x.desde === l.desde));
+    if (!igual) return { ok: false, erro: 'conferência falhou', teste };
+    await chrome.storage.local.set({ admReceita: a.receita });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, erro: String(e.message || e) };
+  }
+}
+
 async function executarConsultaDesde(email) {
   let aba = null, duplicada = false;
   abaEmUso = null;
@@ -324,12 +514,16 @@ async function executarConsultaDesde(email) {
         r1 = { ok: true, aplicado: true }; // a página recarregou ao aplicar: normal
       }
       if (!r1 || !r1.ok) { res = r1 || { ok: false, erro: 'sem resposta' }; break; }
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 400));
       res = await rodarNaAba(aba.id, (e) => window.__fcAdmBusca.lerResultado(e), [email], true);
       if (!res || res.erro !== 'filtro-perdido') break;
     }
     res = res || { ok: false, erro: 'sem resposta' };
     if (!res.ok) { res.url = atual.url; res.duplicada = duplicada; }
+    else if (res.linhas && res.linhas.length) {
+      const ap = await aprenderReceita(aba.id, email, res.linhas);
+      if (!ap.ok) console.warn('[Destaques] não deu para ativar a consulta rápida:', ap);
+    }
     return res;
   } catch (e) {
     return { ok: false, erro: String(e.message || e) };
@@ -349,8 +543,14 @@ async function consultarDesde(email, forcar) {
   const c = desdeCache[chave];
   if (!forcar && c && Date.now() - c.ts < VALIDADE_DESDE) return { ...c.res, doCache: true };
   if (emAndamento.has(chave)) return emAndamento.get(chave);
-  // uma consulta por vez (cada uma usa sua própria aba)
-  const p = (filaDesde = filaDesde.then(() => executarConsultaDesde(email))).then(async (res) => {
+  // 1º tenta a consulta rápida; se não der (ou não achar ninguém), confirma pela tela.
+  // As consultas pela tela vão uma por vez (cada uma usa sua própria janela).
+  const pelaTela = () => (filaDesde = filaDesde.then(() => executarConsultaDesde(email)));
+  const p = consultaRapida(email).catch(() => null)
+    // lista vazia no ADM = ninguém com esse email (confiável). Lista com gente mas nenhum com esse
+    // email = algo estranho: confirma pela tela.
+    .then((r) => (r && r.ok && (r.linhas.length || r.brutos === 0) ? r : pelaTela()))
+    .then(async (res) => {
     if (res.ok) {
       const { desdeCache: atual = {} } = await chrome.storage.local.get('desdeCache');
       atual[chave] = { ts: Date.now(), res };

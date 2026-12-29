@@ -271,11 +271,11 @@
   async function aplicarBusca(email) {
     let input = await esperarCampo(20000);
     if (!input) return erroSemCampo();
-    await esperarQuieto(1200, 8000); // deixa a lista inicial terminar de carregar
+    await esperarQuieto(600, 6000); // deixa a lista inicial terminar de carregar
     for (let t = 0; t < 8; t++) {
       input = acharCampo() || input;
       colar(input, email);
-      await esperar(600);
+      await esperar(250);
       if (normalizar((acharCampo() || input).value) === normalizar(email)) break;
     }
     const b = acharBotao('Aplicar filtros');
@@ -290,12 +290,17 @@
     const input = await esperarCampo(15000);
     if (!input) return erroSemCampo();
     const inicio = Date.now();
+    // a resposta do servidor com esse email já chegou? (avisado pelo adm-rede.js)
+    const respostaChegou = () => (document.documentElement.getAttribute('data-fc-rede') || '').includes(normalizar(email));
     let ultimo = retrato(), desde = Date.now();
     while (Date.now() - inicio < 20000) {
-      await esperar(300);
+      await esperar(150);
       const agora = retrato();
       if (agora !== ultimo || carregando()) { ultimo = agora; desde = Date.now(); continue; }
-      if (Date.now() - inicio >= 1500 && Date.now() - desde >= 1200 && lerTabela() !== null) break;
+      const quieto = Date.now() - desde;
+      if (respostaChegou() ? quieto >= 350 : (Date.now() - inicio >= 1000 && quieto >= 900)) {
+        if (lerTabela() !== null) break;
+      }
     }
     const valor = normalizar((acharCampo() || input).value);
     const naUrl = decodeURIComponent(location.href).toLowerCase().includes(normalizar(email));
