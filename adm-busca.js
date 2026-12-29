@@ -296,7 +296,7 @@
     // a resposta do servidor com esse email já chegou? (avisado pelo adm-rede.js)
     const respostaChegou = () => (document.documentElement.getAttribute('data-fc-rede') || '').includes(normalizar(email));
     let ultimo = retrato(), desde = Date.now();
-    while (Date.now() - inicio < 20000) {
+    while (Date.now() - inicio < 25000) {
       await esperar(150);
       const agora = retrato();
       if (agora !== ultimo || carregando()) { ultimo = agora; desde = Date.now(); continue; }
@@ -306,8 +306,8 @@
       if (tabela.length) {
         // achou linhas: pode ler logo que a tela parar de mudar
         if (respostaChegou() ? quieto >= 350 : (Date.now() - inicio >= 1000 && quieto >= 900)) break;
-      } else if (Date.now() - inicio >= 4000 && quieto >= 1500) {
-        break; // tabela vazia: só conclui "nenhum cliente" depois de esperar bem
+      } else if (Date.now() - inicio >= 4000 && quieto >= 1500 && (respostaChegou() || Date.now() - inicio >= 14000)) {
+        break; // tabela vazia: só conclui "nenhum cliente" depois que o ADM respondeu a pesquisa desse email
       }
     }
     const valor = normalizar((acharCampo() || input).value);

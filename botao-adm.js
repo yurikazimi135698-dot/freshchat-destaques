@@ -106,7 +106,19 @@
       };
     }
     const linhas = res.linhas || [];
-    if (!linhas.length) return { txt: '📅 Não encontrado', tit: 'Nenhum cliente com esse email no ADM (situações do filtro padrão).\n\nClique para consultar de novo.', cor: '#6b7280', fundo: '#f3f4f6' };
+    if (!linhas.length) {
+      const d = res.diagRapida;
+      const det = d && typeof d === 'object'
+        ? (d.tentativas || []).map((t) => '• filtros ' + t.filtros + ': ' + (t.erro ? 'erro ' + t.erro : (t.brutos ?? 0) + ' cliente(s)')).join('\n')
+        : (d ? '• consulta rápida: ' + d : '');
+      return {
+        txt: '📅 Não encontrado',
+        tit: 'Nenhum cliente com esse email no ADM, nem pela consulta rápida nem pela tela.\n' +
+          (det ? '\nO que foi tentado:\n' + det + '\n• pela tela: ' + (res.total || 'lista vazia') + '\n' : '') +
+          '\nSe no ADM o cliente aparece com esse email, me mande um print desta dica.\nClique para consultar de novo.',
+        cor: '#6b7280', fundo: '#f3f4f6'
+      };
+    }
     // mais antiga primeiro
     const chave = (d) => d.split('/').reverse().join('');
     const ordem = linhas.slice().sort((x, y) => chave(x.desde).localeCompare(chave(y.desde)));

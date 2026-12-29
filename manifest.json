@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Configurador Next Fit",
-  "version": "2.8.2",
+  "version": "2.8.3",
   "description": "Configurador Next Fit para o Freshchat: cores nas conversas por regras, avisos por horário, busca do cliente no ADM e data de início do cliente.",
   "icons": {
     "16": "icon16.png",

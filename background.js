@@ -359,7 +359,7 @@ async function abrirAbaDeConsulta() {
     // se a sua aba já estava na lista de clientes, a cópia já serve; senão vai direto para a lista
     // (sem esperar a cópia carregar: o login já foi copiado junto)
     let naLista = false;
-    try { naLista = new URL(origem.url).pathname.replace(/\/$/, '') === '/cliente/lista'; } catch (_) {}
+    try { const u = new URL(origem.url); naLista = u.pathname.replace(/\/$/, '') === '/cliente/lista' && !u.search && !u.hash.includes('?'); } catch (_) {}
     if (!naLista) {
       await chrome.tabs.update(aba.id, { url: ADM_LISTA });
       await new Promise((r) => setTimeout(r, 150));
@@ -519,30 +519,86 @@ async function fcConsultaRapida(R, email) {
       if (typeof v === 'string' && v) headers[k] = f.prefixo + v;
     } catch (_) {}
   }
-  const ctrl = new AbortController();
-  const tempo = setTimeout(() => ctrl.abort(), 12000);
-  try {
-    const r = await fetch(preencher(R.url), {
-      method: R.method, headers, credentials: R.cred || 'same-origin', signal: ctrl.signal,
-      body: R.method === 'GET' || R.method === 'HEAD' ? undefined : preencher(R.body)
-    });
-    if (!r.ok) return { ok: false, erro: 'api-' + r.status };
-    const json = await r.json();
-    const lista = R.lista.length ? pegar(json, R.lista) : json;
-    if (!Array.isArray(lista)) return { ok: false, erro: 'api-formato' };
-    const em = email.trim().toLowerCase();
-    const linhas = lista
-      .filter((x) => String(pegar(x, R.email) || '').trim().toLowerCase() === em)
-      .map((x) => ({
-        codigo: R.cod ? String(pegar(x, R.cod) ?? '') : '',
-        empresa: R.emp ? String(pegar(x, R.emp) ?? '') : '',
-        desde: formas(pegar(x, R.data))[R.modo] || ''
-      }))
-      .filter((l) => l.desde);
-    return { ok: true, linhas, rapida: true, brutos: lista.length };
-  } catch (e) {
-    return { ok: false, erro: 'api-' + String(e.name || e) };
-  } finally { clearTimeout(tempo); }
+  // Filtros que a lista do ADM manda por padrão (ex.: só algumas situações) escondem clientes novos,
+  // em implantação, inativos... Se a pesquisa pelo email vier vazia, tenta de novo SEM esses filtros.
+  const FILTRO = /situa|status|ativ|arquiv|exclu|cancel|bloque|suspen|etapa|fase/i;
+  const temEmail = (v) => /__FC_EMAIL/.test(typeof v === 'string' ? v : JSON.stringify(v));
+  const semFiltros = () => {
+    const removidos = [];
+    let url = R.url, body = R.body;
+    try {
+      const u = new URL(R.url.split('__FC_EMAIL_ENC__').join('FCEMAILENC').split('__FC_EMAIL__').join('FCEMAIL'));
+      for (const k of [...new Set([...u.searchParams.keys()])]) {
+        if (FILTRO.test(k) && !u.searchParams.getAll(k).some((v) => /FCEMAIL/.test(v))) { u.searchParams.delete(k); removidos.push(k); }
+      }
+      url = u.href.split('FCEMAILENC').join('__FC_EMAIL_ENC__').split('FCEMAIL').join('__FC_EMAIL__');
+    } catch (_) {}
+    if (body) {
+      try {
+        const o = JSON.parse(body);
+        const limpar = (x, cam) => {
+          if (!x || typeof x !== 'object') return;
+          for (const k of Object.keys(x)) {
+            if (!Array.isArray(x) && FILTRO.test(k) && !temEmail(x[k])) { delete x[k]; removidos.push(cam + k); }
+            else limpar(x[k], cam + k + '.');
+          }
+        };
+        limpar(o, '');
+        body = JSON.stringify(o);
+      } catch (_) {
+        try {
+          const f = new URLSearchParams(body);
+          for (const k of [...new Set([...f.keys()])]) if (FILTRO.test(k) && !f.getAll(k).some(temEmail)) { f.delete(k); removidos.push(k); }
+          body = f.toString().split('__FC_EMAIL_ENC__').join('__FC_EMAIL_ENC__');
+        } catch (_) {}
+      }
+    }
+    return removidos.length ? { url, body, removidos } : null;
+  };
+  const em = email.trim().toLowerCase();
+  const converter = (x) => ({
+    codigo: R.cod ? String(pegar(x, R.cod) ?? '') : '',
+    empresa: R.emp ? String(pegar(x, R.emp) ?? '') : '',
+    desde: formas(pegar(x, R.data))[R.modo] || ''
+  });
+  const tentar = async (url, body) => {
+    const ctrl = new AbortController();
+    const tempo = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await fetch(preencher(url), {
+        method: R.method, headers, credentials: R.cred || 'same-origin', signal: ctrl.signal,
+        body: R.method === 'GET' || R.method === 'HEAD' ? undefined : preencher(body)
+      });
+      if (!r.ok) return { ok: false, erro: 'api-' + r.status };
+      const json = await r.json();
+      const lista = R.lista.length ? pegar(json, R.lista) : json;
+      if (!Array.isArray(lista)) return { ok: false, erro: 'api-formato' };
+      let linhas = lista.filter((x) => String(pegar(x, R.email) || '').trim().toLowerCase() === em).map(converter).filter((l) => l.desde);
+      // o email pode estar em outro campo (email da unidade, do responsável...): se a pesquisa
+      // pelo email devolveu poucos clientes e nenhum bate no campo de sempre, usa o que veio (igual à tela)
+      let outroCampo = false;
+      if (!linhas.length && lista.length && lista.length <= 10) {
+        const achados = lista.filter((x) => JSON.stringify(x).toLowerCase().includes(em));
+        linhas = (achados.length ? achados : lista).map(converter).filter((l) => l.desde);
+        outroCampo = linhas.length > 0;
+      }
+      return { ok: true, linhas, rapida: true, brutos: lista.length, outroCampo };
+    } catch (e) {
+      return { ok: false, erro: 'api-' + String(e.name || e) };
+    } finally { clearTimeout(tempo); }
+  };
+  const tentativas = [];
+  let res = await tentar(R.url, R.body);
+  tentativas.push({ filtros: 'padrão', brutos: res.brutos, erro: res.erro });
+  if (res.ok && !res.linhas.length) {
+    const v = semFiltros();
+    if (v) {
+      const r2 = await tentar(v.url, v.body);
+      tentativas.push({ filtros: 'sem ' + v.removidos.join(', '), brutos: r2.brutos, erro: r2.erro });
+      if (r2.ok && r2.linhas.length) res = { ...r2, semFiltroPadrao: v.removidos };
+    }
+  }
+  return { ...res, tentativas };
 }
 
 async function rodarNaPagina(tabId, func, args) {
@@ -635,7 +691,7 @@ async function consultarDesde(email, forcar) {
   const chave = email.toLowerCase();
   const { desdeCache = {} } = await chrome.storage.local.get('desdeCache');
   const c = desdeCache[chave];
-  const validade = c && c.res && (c.res.linhas || []).length ? VALIDADE_DESDE : 10 * 60 * 1000; // "não encontrado": só 10 min
+  const validade = c && c.res && (c.res.linhas || []).length ? VALIDADE_DESDE : 2 * 60 * 1000; // "não encontrado": só 2 min
   if (!forcar && c && Date.now() - c.ts < validade) return { ...c.res, doCache: true };
   if (emAndamento.has(chave)) return emAndamento.get(chave);
   // 1º tenta a consulta rápida; se não der (ou não achar ninguém), confirma pela tela.
@@ -651,7 +707,7 @@ async function consultarDesde(email, forcar) {
   const pelaTela = () => (filaDesde = filaDesde.then(comLimite));
   const p = consultaRapida(email).catch(() => null)
     // só aceita a consulta rápida quando ela ACHA o cliente; se vier vazia, confirma pela tela
-    .then((r) => (r && r.ok && r.linhas.length ? r : pelaTela()))
+    .then((r) => (r && r.ok && r.linhas.length ? r : pelaTela().then((t) => ({ ...t, diagRapida: r ? { brutos: r.brutos, tentativas: r.tentativas, erro: r.erro } : 'sem receita' }))))
     .then(async (res) => {
     if (res.ok) {
       const { desdeCache: atual = {} } = await chrome.storage.local.get('desdeCache');
