@@ -579,7 +579,7 @@ async function fcConsultaRapida(R, email) {
       let outroCampo = false;
       if (!linhas.length && lista.length && lista.length <= 10) {
         const achados = lista.filter((x) => JSON.stringify(x).toLowerCase().includes(em));
-        linhas = (achados.length ? achados : lista).map(converter).filter((l) => l.desde);
+        linhas = achados.map(converter).filter((l) => l.desde); // só quem tem esse email em algum campo
         outroCampo = linhas.length > 0;
       }
       return { ok: true, linhas, rapida: true, brutos: lista.length, outroCampo };
@@ -638,6 +638,36 @@ async function aprenderReceita(tabId, email, linhas) {
   }
 }
 
+// Confere as linhas lidas da tela com os dados que o ADM mandou (gravados pelo adm-rede.js):
+// a "Pesquisa geral" pode trazer clientes parecidos; só ficam os que têm ESSE email no cadastro.
+function fcConferirLinhas(email, linhas) {
+  const reg = window.__fcRede || [];
+  const em = email.trim().toLowerCase();
+  const arrays = (o, out) => {
+    if (Array.isArray(o)) { if (o.some((x) => x && typeof x === 'object')) out.push(o); o.forEach((x) => arrays(x, out)); }
+    else if (o && typeof o === 'object') Object.values(o).forEach((v) => arrays(v, out));
+    return out;
+  };
+  for (let i = reg.length - 1; i >= 0; i--) {
+    const e = reg[i];
+    let u = e.url; try { u = decodeURIComponent(u); } catch (_) {}
+    if (!e.t || !(u + ' ' + (e.body || '')).toLowerCase().includes(em)) continue;
+    let j; try { j = JSON.parse(e.t); } catch (_) { continue; }
+    const itens = arrays(j, []).flat().filter((x) => x && typeof x === 'object');
+    if (!itens.length) continue; // ex.: só a contagem
+    if (!itens.some((x) => /@/.test(JSON.stringify(x)))) return { conferido: false, linhas }; // a lista não traz emails: não dá para conferir
+    const comEmail = itens.map((x) => JSON.stringify(x)).filter((t) => t.toLowerCase().includes(em));
+    const ok = linhas.filter((l) => {
+      const cod = String(l.codigo || '').replace(/\D/g, '');
+      if (!cod) return comEmail.length > 0;
+      const re = new RegExp('(^|\\D)' + cod + '(\\D|$)');
+      return comEmail.some((t) => re.test(t));
+    });
+    return { conferido: true, linhas: ok, descartados: linhas.length - ok.length };
+  }
+  return { conferido: false, linhas };
+}
+
 async function executarConsultaDesde(email) {
   let aba = null, duplicada = false;
   abaEmUso = null;
@@ -671,6 +701,12 @@ async function executarConsultaDesde(email) {
     res = res || { ok: false, erro: 'sem resposta' };
     if (!res.ok) { res.url = atual.url; res.duplicada = duplicada; }
     else if (res.linhas && res.linhas.length) {
+      try {
+        const c = await rodarNaPagina(aba.id, fcConferirLinhas, [email, res.linhas]);
+        if (c && c.conferido && c.descartados) { res.linhas = c.linhas; res.descartados = c.descartados; }
+      } catch (_) {}
+    }
+    if (res.ok && res.linhas && res.linhas.length) {
       const ap = await aprenderReceita(aba.id, email, res.linhas);
       if (!ap.ok) console.warn('[Configurador Next Fit] não deu para ativar a consulta rápida:', ap);
     }

@@ -128,6 +128,8 @@
     const tit = (linhas.length > 1 ? linhas.length + ' unidades com esse email (mais antiga primeiro):\n' : '') +
       comEtapa.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '') + (l.etapa ? '  ← ' + l.etapa.toUpperCase() : '')).join('\n') +
       (etapas.length ? '\n\nOnboarding = data entre 3 meses atrás e hoje. Renovação = aniversário no mês atual ou nos próximos 2.' : '') +
+      (res.semFiltroPadrao ? '\n\n(Achado fora do filtro padrão da lista do ADM: ' + res.semFiltroPadrao.join(', ') + ')' : '') +
+      (res.outroCampo ? '\n(O email está em outro campo do cadastro)' : '') +
       '\n\nClique para consultar de novo.';
     // com etiqueta: mostra a data da unidade que gerou a etiqueta, em vermelho
     if (etapas.length) {
@@ -150,7 +152,7 @@
     for (const e of f.etiquetas || []) {
       const p = document.createElement('span');
       p.textContent = e;
-      p.style.cssText = 'display:inline-block;margin-right:5px;padding:0 5px;border-radius:8px;background:#dc2626;color:#fff;' +
+      p.style.cssText = 'display:inline-block;margin-right:6px;padding:0 5px;border-radius:8px;background:#dc2626;color:#fff;' +
         'font-size:.85em;font-weight:700;letter-spacing:.2px;vertical-align:baseline;';
       el.appendChild(p);
     }
@@ -184,9 +186,9 @@
     const s = document.createElement('span');
     s.className = 'fc-desde';
     s.dataset.email = email;
-    s.style.cssText = 'position:absolute;left:0;top:0;z-index:2;display:block;box-sizing:border-box;' +
-      'padding:1px 8px;font-weight:600;font-family:system-ui,sans-serif;line-height:1.35;border-radius:10px;' +
-      'cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    s.style.cssText = 'display:block;width:fit-content;max-width:100%;box-sizing:border-box;margin:3px 0 1px;' +
+      'padding:1px 8px;font-weight:600;font-family:system-ui,sans-serif;line-height:1.4;border-radius:10px;' +
+      'cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:static;';
     s.addEventListener('mousedown', (e) => e.stopPropagation(), true);
     s.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); consultar(s.dataset.email, true); }, true);
     return s;
@@ -227,31 +229,12 @@
 
   // O "campo inteiro": sobe a partir do valor até achar um bloco com largura boa
   // (o elemento do "25" tem só a largura do número; dentro dele o selo ficava espremido)
-  function linhaDoCampo(valor) {
-    let el = valor.parentElement;
-    while (el && el !== document.body && el.getBoundingClientRect().width < 170) el = el.parentElement;
-    return el && el !== document.body ? el : valor.parentElement;
-  }
-
-  // Coloca o selo logo à direita do número, na mesma linha, sem mudar a altura do painel.
-  // Usa o mesmo tamanho de letra do painel e a largura que sobra até a borda do campo.
-  function posicionar(selo, valor, linha) {
-    const tn = textoDoValor(valor);
-    if (!tn) return;
-    const fonte = getComputedStyle(valor).fontSize || '13px';
-    if (selo.style.fontSize !== fonte) selo.style.fontSize = fonte;
-    const rg = document.createRange();
-    rg.selectNodeContents(tn);
-    const t = rg.getBoundingClientRect();
-    const l = linha.getBoundingClientRect();
-    if (!t.width || !l.width) return;
-    const esq = Math.round(t.right - l.left + 8);
-    const larg = Math.max(60, Math.floor(l.width - esq - 4));
-    const alt = selo.offsetHeight || t.height;
-    const topo = Math.round(t.top - l.top + (t.height - alt) / 2);
-    if (selo.style.left !== esq + 'px') selo.style.left = esq + 'px';
-    if (selo.style.top !== topo + 'px') selo.style.top = topo + 'px';
-    if (selo.style.maxWidth !== larg + 'px') selo.style.maxWidth = larg + 'px';
+  // O pedaço do campo que tem o valor (sem o rótulo): o selo entra logo abaixo dele, numa linha própria,
+  // sem ficar por cima de nada e sem ser cortado pela largura do número.
+  function blocoDoValor(valor, rotulo) {
+    let b = valor;
+    while (b.parentElement && b.parentElement !== document.body && !b.parentElement.contains(rotulo)) b = b.parentElement;
+    return b;
   }
 
   // Refaz a consulta de "não encontrado" (10 min) e de erro (2 min) em vez de guardar para sempre
@@ -271,31 +254,29 @@
     while ((n = w.nextNode())) {
       if (normalizar(n.nodeValue) !== 'tempobase' || !n.parentElement) continue;
       const v = valorDepois(n);
-      if (v && !v.closest('.fc-desde')) valores.push(v);
+      if (v && !v.closest('.fc-desde')) valores.push({ valor: v, rotulo: n });
     }
     const usados = new Set();
-    for (const valor of valores) {
-      const linha = linhaDoCampo(valor);
-      let selo = linha.querySelector(':scope > .fc-desde');
+    for (const { valor, rotulo } of valores) {
+      const bloco = blocoDoValor(valor, rotulo);
+      let selo = bloco.nextElementSibling && bloco.nextElementSibling.classList.contains('fc-desde') ? bloco.nextElementSibling : null;
       if (!email) { if (selo) selo.remove(); continue; }
       if (!selo) {
-        if (getComputedStyle(linha).position === 'static') linha.style.position = 'relative';
         selo = criarSelo(email);
-        linha.appendChild(selo);
+        bloco.after(selo);
       }
       usados.add(selo);
+      const fonte = getComputedStyle(valor).fontSize || '13px';
+      if (selo.style.fontSize !== fonte) selo.style.fontSize = fonte;
       if (selo.dataset.email !== email) selo.dataset.email = email;
       const r = resultados.get(email);
       if (!r || precisaRefazer(r)) consultar(email, false);
       else pintar(selo, r.res);
-      posicionar(selo, valor, linha);
     }
     // tira selos que ficaram em lugar errado (ex.: de versões antigas)
     document.querySelectorAll('.fc-desde').forEach((el) => { if (!usados.has(el)) el.remove(); });
   }
 
-  // reposiciona se a janela/painel mudar de tamanho
-  window.addEventListener('resize', () => aplicarDesde());
   setInterval(() => { if (document.querySelector('.fc-desde')) aplicarDesde(); }, 1500);
 
   let agendado = null;
