@@ -1,4 +1,4 @@
-# Atualiza a extensao Freshchat Destaques a partir do GitHub.
+# Atualiza a extensao Configurador Next Fit a partir do GitHub.
 # Baixa a versao mais recente do repositorio escrito em repo.txt e substitui os arquivos desta pasta.
 # As regras e configuracoes NAO sao apagadas (ficam salvas no Chrome, nao nesta pasta).
 
@@ -15,13 +15,13 @@ try {
     $versaoAtual = (Get-Content $manifestAtual -Raw -Encoding UTF8 | ConvertFrom-Json).version
 
     Write-Host ""
-    Write-Host "Freshchat Destaques - atualizador" -ForegroundColor Cyan
+    Write-Host "Configurador Next Fit - atualizador" -ForegroundColor Magenta
     Write-Host "Repositorio: $repo"
     Write-Host "Versao instalada: $versaoAtual"
     Write-Host "Baixando a versao mais recente..."
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $tmp = Join-Path $env:TEMP ("fcdestaques-" + [guid]::NewGuid().ToString('N'))
+    $tmp = Join-Path $env:TEMP ("nfconfigurador-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $zip = Join-Path $tmp 'ext.zip'
     Invoke-WebRequest -Uri "https://github.com/$repo/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing

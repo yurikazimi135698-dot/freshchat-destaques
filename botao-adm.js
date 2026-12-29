@@ -29,10 +29,10 @@
     b.dataset.email = email;
     b.title = 'Abrir o painel ADM e pesquisar ' + email;
     b.style.cssText = 'display:inline-flex;align-items:center;gap:3px;margin:0 0 0 8px;padding:1px 8px;' +
-      'font:600 11px/16px system-ui;color:#fff;background:#6a1b9a;border:0;border-radius:10px;' +
+      'font:600 11px/16px system-ui;color:#fff;background:#8b24a0;border:0;border-radius:10px;' +
       'cursor:pointer;vertical-align:middle;white-space:nowrap;position:relative;top:-1px;';
-    b.onmouseenter = () => (b.style.background = '#4a148c');
-    b.onmouseleave = () => (b.style.background = '#6a1b9a');
+    b.onmouseenter = () => (b.style.background = '#6807a9');
+    b.onmouseleave = () => (b.style.background = '#8b24a0');
     b.addEventListener('mousedown', (e) => e.stopPropagation(), true);
     b.addEventListener('click', (e) => {
       e.preventDefault();
@@ -115,7 +115,7 @@
     chrome.runtime.sendMessage({ tipo: 'consultarDesde', email, forcar }, (res) => {
       void chrome.runtime.lastError;
       resultados.set(email, { estado: 'pronto', res: res || { ok: false, erro: 'sem resposta' }, ts: Date.now() });
-      if (!res || !res.ok) console.warn('[Freshchat Destaques] data de início: falhou', email, res);
+      if (!res || !res.ok) console.warn('[Configurador Next Fit] data de início: falhou', email, res);
       atualizarSelos(email);
     });
   }

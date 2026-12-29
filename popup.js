@@ -23,12 +23,19 @@ const tplAviso = document.getElementById('tpl-aviso');
 function abrirAba(nome) {
   document.querySelectorAll('.aba').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === nome));
   document.querySelectorAll('.painel').forEach((p) => p.classList.toggle('ativo', p.id === 'painel-' + nome));
+  // a aba Recursos é só informativa: sem Salvar/Exportar
+  const soInfo = nome === 'recursos';
+  ['salvar', 'ok'].forEach((id) => { const el = document.getElementById(id); if (el) el.style.display = soInfo ? 'none' : ''; });
+  const bk = document.querySelector('.backup'); if (bk) bk.style.display = soInfo ? 'none' : '';
   try { localStorage.setItem('abaAtual', nome); } catch (e) { /* ignora */ }
 }
 document.querySelectorAll('.aba').forEach((b) => (b.onclick = () => abrirAba(b.dataset.aba)));
-try { if (localStorage.getItem('abaAtual')) abrirAba(localStorage.getItem('abaAtual')); } catch (e) { /* ignora */ }
+try {
+  const salva = localStorage.getItem('abaAtual');
+  if (salva) abrirAba(salva === 'destaques' ? 'conversas' : salva); // nome antigo da aba
+} catch (e) { /* ignora */ }
 
-// ===================== Destaques =====================
+// ===================== Conversas (cores por regra) =====================
 function lerRegras() {
   regras = [...boxRegras.children].map((el, i) => ({
     id: regras[i]?.id || 'r' + Date.now() + i,
@@ -181,7 +188,7 @@ document.getElementById('exportar').onclick = () => {
     if (!Array.isArray(cfg.regras)) cfg.regras = regras;
     if (!Array.isArray(cfg.avisos)) cfg.avisos = avisos;
     const dados = {
-      app: 'freshchat-destaques',
+      app: 'configurador-nextfit',
       versao: chrome.runtime.getManifest().version,
       exportadoEm: new Date().toISOString(),
       config: cfg
@@ -190,7 +197,7 @@ document.getElementById('exportar').onclick = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'freshchat-destaques-config-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = 'configurador-nextfit-' + new Date().toISOString().slice(0, 10) + '.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -207,7 +214,7 @@ document.getElementById('importar').onclick = () => {
   });
 };
 if (location.hash === '#importar') {
-  avisar('Clique em "Importar configurações" para escolher o arquivo.', '#1f6feb');
+  avisar('Clique em "Importar configurações" para escolher o arquivo.', '#8b24a0');
 }
 
 const COR_OK = (c, padrao) => (/^#[0-9a-f]{6}$/i.test(c) ? c : padrao);

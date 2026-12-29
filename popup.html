@@ -2,94 +2,181 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<title>Configurador Next Fit</title>
 <style>
+  :root {
+    --nf: #8b24a0;          /* roxo Next Fit */
+    --nf-forte: #6807a9;
+    --nf-escuro: #34004e;
+    --nf-lilas: #f5e6fe;
+    --nf-lilas-2: #e8caff;
+    --borda: #e6d6f1;
+    --texto: #2b2233;
+    --suave: #74687d;
+    --ok: #2f8f3a;
+  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, sans-serif; width: 480px; margin: 0; padding: 14px; color: #222; font-size: 13px; }
-  h1 { font-size: 15px; margin: 0 0 8px; }
-  .versao { font-size: 11px; color: #999; font-weight: 400; margin-left: 6px; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; width: 500px; margin: 0; color: var(--texto); font-size: 13px; background: #fbf8fd; }
+
+  /* Cabeçalho */
+  .cabecalho { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: #fff;
+               background: linear-gradient(135deg, #9b2cb2 0%, var(--nf) 45%, #55097f 100%); }
+  .cabecalho img { width: 38px; height: 38px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.25); background: #fff2; }
+  .cabecalho .titulos { flex: 1; min-width: 0; }
+  .cabecalho h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  .cabecalho .sub { font-size: 11.5px; opacity: .85; margin-top: 2px; }
+  .versao { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); white-space: nowrap; }
+
+  .conteudo { padding: 14px 16px 16px; }
 
   /* Abas */
-  .abas { display: flex; gap: 4px; border-bottom: 2px solid #e5e7eb; margin-bottom: 12px; }
-  .aba { flex: 1; padding: 8px 10px; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: 13px; color: #666;
-         border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 6px 6px 0 0; }
-  .aba:hover { background: #f3f4f6; }
-  .aba.ativa { color: #1f6feb; border-bottom-color: #1f6feb; }
+  .abas { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--nf-lilas); border-radius: 12px; }
+  .aba { flex: 1; padding: 8px 10px; border: 0; background: none; cursor: pointer; font-weight: 700; font-size: 12.5px; color: var(--nf-escuro);
+         border-radius: 9px; opacity: .75; transition: background .15s, opacity .15s; font-family: inherit; }
+  .aba:hover { opacity: 1; background: rgba(255,255,255,.6); }
+  .aba.ativa { opacity: 1; background: #fff; color: var(--nf); box-shadow: 0 1px 4px rgba(84, 9, 127, .18); }
   .painel { display: none; }
   .painel.ativo { display: block; }
 
-  .topo { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
-  .check { display: flex; align-items: center; gap: 6px; }
-  .cartao { border: 1px solid #ddd; border-left: 6px solid var(--cor, #d00000); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
-  .linha { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
-  .linha label { font-size: 11px; color: #555; display: block; margin-bottom: 2px; }
+  .topo { display: flex; gap: 6px 16px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 12px; background: #fff; border: 1px solid var(--borda); border-radius: 12px; }
+  .check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  input[type=checkbox] { accent-color: var(--nf); width: 15px; height: 15px; cursor: pointer; }
+
+  .cartao { background: #fff; border: 1px solid var(--borda); border-left: 6px solid var(--cor, var(--nf)); border-radius: 12px; padding: 10px 12px 12px;
+            margin-bottom: 10px; box-shadow: 0 1px 3px rgba(52, 0, 78, .05); }
+  .linha { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .linha:first-child { margin-top: 0; }
+  .linha label { font-size: 11px; color: var(--suave); display: block; margin-bottom: 3px; font-weight: 600; }
   .campo { flex: 1; }
-  input[type=text], input[type=number], input[type=time], select, textarea { width: 100%; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; font-family: inherit; }
-  textarea { resize: vertical; min-height: 54px; }
-  input[type=color] { width: 44px; height: 30px; padding: 0; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
-  .nome { font-weight: 600; }
+  input[type=text], input[type=number], input[type=time], select, textarea {
+    width: 100%; padding: 6px 8px; border: 1px solid #dccbe8; border-radius: 8px; font-size: 13px; font-family: inherit; background: #fff; color: var(--texto);
+    transition: border-color .15s, box-shadow .15s; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--nf); box-shadow: 0 0 0 3px rgba(139, 36, 160, .15); }
+  textarea { resize: vertical; min-height: 56px; }
+  input[type=color] { width: 44px; height: 32px; padding: 2px; border: 1px solid #dccbe8; border-radius: 8px; background: #fff; cursor: pointer; }
+  .nome { font-weight: 700; }
   .acoes { display: flex; gap: 4px; margin-left: auto; }
-  .acoes button { border: 1px solid #ccc; background: #fff; border-radius: 5px; cursor: pointer; padding: 2px 7px; font-size: 12px; white-space: nowrap; }
-  .acoes .del { color: #b00; }
+  .acoes button { border: 1px solid #dccbe8; background: #fff; color: var(--nf-escuro); border-radius: 7px; cursor: pointer; padding: 3px 8px; font-size: 12px; white-space: nowrap; font-family: inherit; }
+  .acoes button:hover { border-color: var(--nf); color: var(--nf); background: var(--nf-lilas); }
+  .acoes .del { color: #b4232f; }
+  .acoes .del:hover { color: #fff; background: #b4232f; border-color: #b4232f; }
+  .acoes .testar { color: var(--nf); font-weight: 700; }
+
   .dias { display: flex; gap: 3px; }
-  .dias label { display: flex; align-items: center; justify-content: center; width: 32px; height: 26px; border: 1px solid #ccc; border-radius: 6px;
-                font-size: 11px; color: #555; cursor: pointer; margin: 0; user-select: none; background: #fff; }
+  .dias label { display: flex; align-items: center; justify-content: center; width: 32px; height: 28px; border: 1px solid #dccbe8; border-radius: 8px;
+                font-size: 11px; color: var(--suave); cursor: pointer; margin: 0; user-select: none; background: #fff; font-weight: 700; }
   .dias input { display: none; }
-  .dias input:checked + span { color: #fff; }
-  .dias label:has(input:checked) { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-  .vazio { color: #888; text-align: center; padding: 14px; border: 1px dashed #ccc; border-radius: 8px; margin-bottom: 10px; }
-  .relogio { font-size: 12px; color: #555; margin-bottom: 10px; }
-  .dica { font-size: 11px; color: #777; margin-top: 6px; }
-  .bt { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
-  .bt.add { background: #eee; color: #222; margin-bottom: 8px; }
-  #salvar { background: #1f6feb; color: #fff; }
+  .dias label:has(input:checked) { background: var(--nf); border-color: var(--nf); color: #fff; }
+
+  .vazio { color: var(--suave); text-align: center; padding: 16px; border: 1px dashed var(--nf-lilas-2); border-radius: 12px; margin-bottom: 10px; background: #fff; }
+  .relogio { font-size: 12px; color: var(--nf-escuro); margin-bottom: 10px; padding: 8px 12px; background: var(--nf-lilas); border-radius: 10px; font-weight: 600; }
+  .dica { font-size: 11.5px; color: var(--suave); margin-top: 8px; line-height: 1.5; }
+  .dica b { color: var(--nf-escuro); }
+
+  .bt { width: 100%; padding: 9px; border: 0; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .bt.add { background: #fff; color: var(--nf); border: 1.5px dashed var(--nf-lilas-2); margin-bottom: 6px; }
+  .bt.add:hover { background: var(--nf-lilas); border-color: var(--nf); }
+  #salvar { background: linear-gradient(135deg, var(--nf) 0%, var(--nf-forte) 100%); color: #fff; box-shadow: 0 2px 8px rgba(104, 7, 169, .3); }
+  #salvar:hover { filter: brightness(1.07); }
+
   .backup { display: flex; gap: 8px; margin-top: 10px; }
-  .backup button { flex: 1; padding: 7px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
-  #atualiza { border-radius: 8px; padding: 10px; margin-bottom: 10px; font-size: 12px; line-height: 1.45; }
-  #atualiza.nova { background: #e8f5e9; border: 1px solid #1a7f37; }
-  #atualiza.ok { background: #f3f4f6; border: 1px solid #ddd; color: #555; }
-  #atualiza.erro { background: #fff4e5; border: 1px solid #b26b00; }
+  .backup button { flex: 1; padding: 8px; border: 1px solid var(--nf-lilas-2); background: #fff; color: var(--nf-escuro); border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 700; font-family: inherit; }
+  .backup button:hover { border-color: var(--nf); color: var(--nf); background: var(--nf-lilas); }
+
+  /* Recursos */
+  .recurso { display: flex; gap: 12px; align-items: flex-start; background: #fff; border: 1px solid var(--borda); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .recurso .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 17px; background: var(--nf-lilas); }
+  .recurso h3 { margin: 0 0 3px; font-size: 13px; color: var(--nf-escuro); }
+  .recurso p { margin: 0; font-size: 12px; color: var(--suave); line-height: 1.45; }
+  .pilula { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: var(--nf); }
+  .pilula.clara { color: #065f46; background: #d1fae5; }
+
+  /* Atualização */
+  #atualiza { border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.5; }
+  #atualiza.nova { background: var(--nf-lilas); border: 1px solid var(--nf); color: var(--nf-escuro); }
+  #atualiza.ok { background: #fff; border: 1px solid var(--borda); color: var(--suave); }
+  #atualiza.erro { background: #fff6e8; border: 1px solid #c98a1c; }
   #atualiza .bts { display: flex; gap: 6px; margin-top: 8px; }
-  #atualiza button { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; font-weight: 600; font-size: 12px; }
-  #atualiza button.prim { background: #1a7f37; color: #fff; border-color: #1a7f37; }
-  #ok { font-size: 12px; color: #1a7f37; text-align: center; margin-top: 6px; min-height: 14px; }
+  #atualiza button { flex: 1; padding: 7px; border-radius: 8px; border: 1px solid var(--nf-lilas-2); background: #fff; color: var(--nf-escuro); cursor: pointer; font-weight: 700; font-size: 12px; font-family: inherit; }
+  #atualiza button:hover { border-color: var(--nf); color: var(--nf); }
+  #atualiza button.prim { background: var(--nf); color: #fff; border-color: var(--nf); }
+  #ok { font-size: 12px; color: var(--ok); text-align: center; margin-top: 7px; min-height: 14px; font-weight: 600; }
+  .rodape { text-align: center; font-size: 10.5px; color: #a99bb3; margin-top: 12px; }
 </style>
 </head>
 <body>
-  <h1>Freshchat Destaques <span class="versao" id="versao"></span></h1>
-  <div id="atualiza" style="display:none"></div>
-
-  <div class="abas">
-    <button class="aba ativa" data-aba="destaques">🎨 Destaques</button>
-    <button class="aba" data-aba="avisos">⏰ AVISOS</button>
-  </div>
-
-  <!-- ===================== DESTAQUES ===================== -->
-  <div class="painel ativo" id="painel-destaques">
-    <div class="topo">
-      <label class="check"><input type="checkbox" id="ativo"> Destaques ligados</label>
-      <label class="check"><input type="checkbox" id="mostrarSelo"> Selo de status</label>
-      <label class="check"><input type="checkbox" id="debug"> Diagnóstico (F12)</label>
+  <div class="cabecalho">
+    <img src="icon48.png" alt="">
+    <div class="titulos">
+      <h1>Configurador Next Fit</h1>
+      <div class="sub">Ferramentas para o atendimento no Freshchat</div>
     </div>
-    <div id="regras"></div>
-    <button class="bt add" id="addRegra">+ Nova regra</button>
-    <div class="dica">Deixe <b>Texto</b> ou <b>Minutos</b> em branco para não usar essa condição. Se as duas estiverem preenchidas, as duas precisam ser verdadeiras. A primeira regra da lista que bater define a cor; use ▲▼ para mudar a prioridade.</div>
+    <span class="versao" id="versao"></span>
   </div>
 
-  <!-- ===================== AVISOS ===================== -->
-  <div class="painel" id="painel-avisos">
-    <div class="relogio" id="relogio"></div>
-    <div id="avisos"></div>
-    <button class="bt add" id="addAviso">+ Novo aviso</button>
-    <div class="dica">No horário marcado, a tela do Freshchat (e a do ADM, se estiver aberta) fica coberta com a cor escolhida e abre um popup com a mensagem. O aviso usa o relógio do computador e só funciona com o Chrome aberto. Use <b>▶ Testar</b> para ver como fica (deixe o Freshchat aberto em alguma aba).</div>
-  </div>
+  <div class="conteudo">
+    <div id="atualiza" style="display:none"></div>
 
-  <button class="bt" id="salvar" style="margin-top:10px">Salvar</button>
-  <div id="ok"></div>
-  <div class="backup">
-    <button id="exportar" title="Baixa um arquivo com todas as regras, avisos e opções">⬇ Exportar configurações</button>
-    <button id="importar" title="Carrega as regras, avisos e opções de um arquivo exportado">⬆ Importar configurações</button>
+    <div class="abas">
+      <button class="aba ativa" data-aba="conversas">💬 Conversas</button>
+      <button class="aba" data-aba="avisos">⏰ Avisos</button>
+      <button class="aba" data-aba="recursos">✨ Recursos</button>
+    </div>
+
+    <!-- ===================== CONVERSAS (cores por regra) ===================== -->
+    <div class="painel ativo" id="painel-conversas">
+      <div class="topo">
+        <label class="check"><input type="checkbox" id="ativo"> Colorir conversas pelas regras</label>
+        <label class="check"><input type="checkbox" id="mostrarSelo"> Selo de status no Freshchat</label>
+        <label class="check"><input type="checkbox" id="debug"> Diagnóstico (F12)</label>
+      </div>
+      <div id="regras"></div>
+      <button class="bt add" id="addRegra">+ Nova regra</button>
+      <div class="dica">Deixe <b>Texto</b> ou <b>Minutos</b> em branco para não usar essa condição. Se as duas estiverem preenchidas, as duas precisam ser verdadeiras. A primeira regra da lista que bater define a cor; use ▲▼ para mudar a prioridade.</div>
+    </div>
+
+    <!-- ===================== AVISOS ===================== -->
+    <div class="painel" id="painel-avisos">
+      <div class="relogio" id="relogio"></div>
+      <div id="avisos"></div>
+      <button class="bt add" id="addAviso">+ Novo aviso</button>
+      <div class="dica">No horário marcado, a tela do Freshchat (e a do ADM, se estiver aberta) fica coberta com a cor escolhida e abre um popup com a mensagem. O aviso usa o relógio do computador e só funciona com o Chrome aberto. Use <b>▶ Testar</b> para ver como fica (deixe o Freshchat aberto em alguma aba).</div>
+    </div>
+
+    <!-- ===================== RECURSOS ===================== -->
+    <div class="painel" id="painel-recursos">
+      <div class="recurso">
+        <div class="ic">🔍</div>
+        <div>
+          <h3>Buscar no ADM <span class="pilula">🔍 Buscar no ADM</span></h3>
+          <p>Fica ao lado do <b>emailUnidade</b> no painel do contato. Abre o ADM numa aba só dele (sem mexer na sua) e cola o email em "Pesquisa geral".</p>
+        </div>
+      </div>
+      <div class="recurso">
+        <div class="ic">📅</div>
+        <div>
+          <h3>Data de início do cliente <span class="pilula clara">📅 Desde 19/05/2025</span></h3>
+          <p>Aparece ao lado do <b>tempoBase</b>, buscada sozinha no ADM. Passe o mouse para ver todas as unidades; clique para consultar de novo. Precisa de uma aba do ADM aberta e logada.</p>
+        </div>
+      </div>
+      <div class="recurso">
+        <div class="ic">⚡</div>
+        <div>
+          <h3>Consulta rápida</h3>
+          <p>Depois que você aplica uma pesquisa na aba do botão, a data passa a vir direto dos dados do ADM, em menos de 1 segundo.</p>
+        </div>
+      </div>
+    </div>
+
+    <button class="bt" id="salvar" style="margin-top:12px">Salvar</button>
+    <div id="ok"></div>
+    <div class="backup">
+      <button id="exportar" title="Baixa um arquivo com todas as regras, avisos e opções">⬇ Exportar configurações</button>
+      <button id="importar" title="Carrega as regras, avisos e opções de um arquivo exportado">⬆ Importar configurações</button>
+    </div>
+    <input type="file" id="arquivo" accept=".json,application/json" style="display:none">
+    <div class="rodape">Next Fit · Suporte</div>
   </div>
-  <input type="file" id="arquivo" accept=".json,application/json" style="display:none">
 
   <template id="tpl-regra">
     <div class="cartao">

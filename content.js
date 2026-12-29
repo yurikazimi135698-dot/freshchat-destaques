@@ -16,7 +16,7 @@
   const CLASSE = 'fc-dest-alerta';
   const CLASSE_PISCA = 'fc-dest-pisca';
   const ALTURA_MAX_CARD = 150;
-  const log = (...a) => CONFIG.debug && console.log('[Destaques]', ...a);
+  const log = (...a) => CONFIG.debug && console.log('[Configurador Next Fit]', ...a);
 
   const normalizar = (s) =>
     (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -176,12 +176,12 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'fc-dest-selo';
-      el.style.cssText = 'position:fixed;left:70px;bottom:8px;z-index:2147483647;font:11px system-ui;padding:4px 8px;border-radius:6px;color:#fff;pointer-events:none;opacity:.92;background:#333';
+      el.style.cssText = 'position:fixed;left:70px;bottom:8px;z-index:2147483647;font:11px system-ui;padding:4px 8px;border-radius:6px;color:#fff;pointer-events:none;opacity:.92;background:linear-gradient(135deg,#8b24a0,#6807a9);box-shadow:0 2px 6px rgba(52,0,78,.3)';
       document.body.appendChild(el);
     }
     const partes = Object.entries(contagem).map(([k, v]) => k + ': ' + v);
-    el.textContent = 'Destaques v2.7.6 | ' + (CONFIG.ativo ? 'cards: ' + totalCards +
-      ' | destacados: ' + destacados + (partes.length ? ' (' + partes.join(', ') + ')' : '') : 'desligado');
+    el.textContent = 'Next Fit v' + chrome.runtime.getManifest().version + ' | ' + (CONFIG.ativo ? 'conversas: ' + totalCards +
+      ' | coloridas: ' + destacados + (partes.length ? ' (' + partes.join(', ') + ')' : '') : 'desligado');
   }
 
   let agendado = null;

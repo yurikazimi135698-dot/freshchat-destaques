@@ -216,7 +216,7 @@ async function verificarAtualizacao() {
   }
   await chrome.storage.local.set({ atualizacao: estado });
   await chrome.action.setBadgeText({ text: estado.temNova ? 'NOVO' : '' });
-  if (estado.temNova) await chrome.action.setBadgeBackgroundColor({ color: '#1a7f37' });
+  if (estado.temNova) await chrome.action.setBadgeBackgroundColor({ color: '#8b24a0' });
   return estado;
 }
 
@@ -616,7 +616,7 @@ async function executarConsultaDesde(email) {
     if (!res.ok) { res.url = atual.url; res.duplicada = duplicada; }
     else if (res.linhas && res.linhas.length) {
       const ap = await aprenderReceita(aba.id, email, res.linhas);
-      if (!ap.ok) console.warn('[Destaques] não deu para ativar a consulta rápida:', ap);
+      if (!ap.ok) console.warn('[Configurador Next Fit] não deu para ativar a consulta rápida:', ap);
     }
     return res;
   } catch (e) {
