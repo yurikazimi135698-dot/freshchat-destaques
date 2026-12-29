@@ -8,10 +8,11 @@
 // Nas SUAS abas do ADM não faz nada.
 (() => {
   let consulta = false, gravar = false;
-  try {
-    consulta = sessionStorage.getItem('__fcConsulta') === '1';
-    gravar = consulta || sessionStorage.getItem('__fcGravar') === '1';
-  } catch (_) { return; }
+  // a marca fica no sessionStorage e também no window.name (o ADM pode apagar o sessionStorage)
+  const noNome = (m) => { try { return (window.name.match(/__fc:([\w,]*)/) || [, ''])[1].split(',').includes(m); } catch (_) { return false; } };
+  const noStorage = (m) => { try { return sessionStorage.getItem('__fc' + m) === '1'; } catch (_) { return false; } };
+  consulta = noStorage('Consulta') || noNome('Consulta');
+  gravar = consulta || noStorage('Gravar') || noNome('Gravar');
   if (!gravar) return;
 
   // A janelinha de consulta fica ATRÁS da janela do Chrome. Coberta, o Chrome a trata como invisível e
