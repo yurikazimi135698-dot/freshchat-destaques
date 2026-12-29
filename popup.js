@@ -1,3 +1,4 @@
+// ===================== Padrões =====================
 const REGRA_NOVA = () => ({
   id: 'r' + Date.now(), nome: 'Nova regra', ativa: true, texto: '', modoTexto: 'palavra', minutos: '',
   filtro: '', cor: '#ff8c00', piscar: false
@@ -6,13 +7,30 @@ const REGRAS_PADRAO = [{
   id: 'r1', nome: 'LIGA 20', ativa: true, texto: 'LIGA 20', modoTexto: 'palavra', minutos: 20,
   filtro: 'Maior tempo de espera; Caixa prioritária', cor: '#d00000', piscar: true
 }];
+const AVISO_NOVO = () => ({
+  id: 'a' + Date.now(), nome: 'Novo aviso', ativo: true, hora: '17:30', dias: [1, 2, 3, 4, 5],
+  cor: '#d00000', mensagem: '', notificacao: true
+});
 
 let regras = [];
-const box = document.getElementById('regras');
-const tpl = document.getElementById('tpl');
+let avisos = [];
+const boxRegras = document.getElementById('regras');
+const boxAvisos = document.getElementById('avisos');
+const tplRegra = document.getElementById('tpl-regra');
+const tplAviso = document.getElementById('tpl-aviso');
 
-function lerTela() {
-  regras = [...box.children].map((el, i) => ({
+// ===================== Abas =====================
+function abrirAba(nome) {
+  document.querySelectorAll('.aba').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === nome));
+  document.querySelectorAll('.painel').forEach((p) => p.classList.toggle('ativo', p.id === 'painel-' + nome));
+  try { localStorage.setItem('abaAtual', nome); } catch (e) { /* ignora */ }
+}
+document.querySelectorAll('.aba').forEach((b) => (b.onclick = () => abrirAba(b.dataset.aba)));
+try { if (localStorage.getItem('abaAtual')) abrirAba(localStorage.getItem('abaAtual')); } catch (e) { /* ignora */ }
+
+// ===================== Destaques =====================
+function lerRegras() {
+  regras = [...boxRegras.children].map((el, i) => ({
     id: regras[i]?.id || 'r' + Date.now() + i,
     ativa: el.querySelector('.f-ativa').checked,
     nome: el.querySelector('.f-nome').value.trim() || 'Regra ' + (i + 1),
@@ -25,10 +43,10 @@ function lerTela() {
   }));
 }
 
-function desenhar() {
-  box.innerHTML = '';
+function desenharRegras() {
+  boxRegras.innerHTML = '';
   regras.forEach((r, i) => {
-    const el = tpl.content.firstElementChild.cloneNode(true);
+    const el = tplRegra.content.firstElementChild.cloneNode(true);
     el.style.setProperty('--cor', r.cor);
     el.querySelector('.f-ativa').checked = r.ativa;
     el.querySelector('.f-nome').value = r.nome;
@@ -39,65 +57,129 @@ function desenhar() {
     el.querySelector('.f-cor').value = r.cor || '#d00000';
     el.querySelector('.f-piscar').checked = !!r.piscar;
     el.querySelector('.f-cor').addEventListener('input', (e) => el.style.setProperty('--cor', e.target.value));
-    el.querySelector('.up').onclick = () => mover(i, -1);
-    el.querySelector('.down').onclick = () => mover(i, 1);
-    el.querySelector('.del').onclick = () => { lerTela(); regras.splice(i, 1); desenhar(); };
-    box.appendChild(el);
+    el.querySelector('.up').onclick = () => moverRegra(i, -1);
+    el.querySelector('.down').onclick = () => moverRegra(i, 1);
+    el.querySelector('.del').onclick = () => { lerRegras(); regras.splice(i, 1); desenharRegras(); };
+    boxRegras.appendChild(el);
   });
 }
 
-function mover(i, d) {
-  lerTela();
+function moverRegra(i, d) {
+  lerRegras();
   const j = i + d;
   if (j < 0 || j >= regras.length) return;
   [regras[i], regras[j]] = [regras[j], regras[i]];
-  desenhar();
+  desenharRegras();
 }
 
+document.getElementById('addRegra').onclick = () => { lerRegras(); regras.push(REGRA_NOVA()); desenharRegras(); };
+
+// ===================== Avisos =====================
+function lerAvisos() {
+  avisos = [...boxAvisos.querySelectorAll('.cartao')].map((el, i) => ({
+    id: avisos[i]?.id || 'a' + Date.now() + i,
+    ativo: el.querySelector('.a-ativo').checked,
+    nome: el.querySelector('.a-nome').value.trim() || 'Aviso ' + (i + 1),
+    hora: el.querySelector('.a-hora').value || '00:00',
+    dias: [...el.querySelectorAll('.dias input:checked')].map((c) => Number(c.value)),
+    cor: el.querySelector('.a-cor').value,
+    mensagem: el.querySelector('.a-msg').value.trim(),
+    notificacao: el.querySelector('.a-notif').checked
+  }));
+}
+
+function desenharAvisos() {
+  boxAvisos.innerHTML = '';
+  if (!avisos.length) {
+    boxAvisos.innerHTML = '<div class="vazio">Nenhum aviso ainda. Clique em <b>+ Novo aviso</b>.</div>';
+    return;
+  }
+  avisos.forEach((a, i) => {
+    const el = tplAviso.content.firstElementChild.cloneNode(true);
+    el.style.setProperty('--cor', a.cor);
+    el.querySelector('.a-ativo').checked = a.ativo !== false;
+    el.querySelector('.a-nome').value = a.nome;
+    el.querySelector('.a-hora').value = a.hora || '';
+    el.querySelectorAll('.dias input').forEach((c) => (c.checked = (a.dias || []).includes(Number(c.value))));
+    el.querySelector('.a-cor').value = a.cor || '#d00000';
+    el.querySelector('.a-msg').value = a.mensagem || '';
+    el.querySelector('.a-notif').checked = a.notificacao !== false;
+    el.querySelector('.a-cor').addEventListener('input', (e) => el.style.setProperty('--cor', e.target.value));
+    el.querySelector('.del').onclick = () => { lerAvisos(); avisos.splice(i, 1); desenharAvisos(); };
+    el.querySelector('.testar').onclick = () => {
+      lerAvisos();
+      chrome.runtime.sendMessage({ tipo: 'testarAviso', aviso: avisos[i] }, (r) => {
+        if (chrome.runtime.lastError || !r) return avisar('Não consegui testar agora.', '#b00');
+        avisar(r.abas
+          ? 'Aviso mostrado em ' + r.abas + ' aba(s) do Freshchat/ADM.'
+          : 'Nenhuma aba do Freshchat aberta: abra o Freshchat para ver o popup na tela.' + (avisos[i].notificacao ? ' A notificação do Windows foi enviada.' : ''),
+        r.abas ? '#1a7f37' : '#b26b00');
+      });
+    };
+    boxAvisos.appendChild(el);
+  });
+}
+
+document.getElementById('addAviso').onclick = () => { lerAvisos(); avisos.push(AVISO_NOVO()); desenharAvisos(); };
+
+function atualizarRelogio() {
+  const d = new Date();
+  const dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  document.getElementById('relogio').textContent =
+    '🕒 Relógio do computador: ' + dias[d.getDay()] + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+atualizarRelogio();
+setInterval(atualizarRelogio, 15000);
+
+// ===================== Carregar / Salvar =====================
 chrome.storage.sync.get(null, (cfg) => {
   document.getElementById('ativo').checked = cfg.ativo !== false;
   document.getElementById('mostrarSelo').checked = cfg.mostrarSelo !== false;
   document.getElementById('debug').checked = !!cfg.debug;
   regras = Array.isArray(cfg.regras) ? cfg.regras : REGRAS_PADRAO;
-  desenhar();
+  avisos = Array.isArray(cfg.avisos) ? cfg.avisos : [];
+  desenharRegras();
+  desenharAvisos();
 });
-
-document.getElementById('add').onclick = () => { lerTela(); regras.push(REGRA_NOVA()); desenhar(); };
-
-document.getElementById('salvar').onclick = () => {
-  lerTela();
-  const semCondicao = regras.filter((r) => !r.texto && r.minutos === '');
-  chrome.storage.sync.set({
-    ativo: document.getElementById('ativo').checked,
-    mostrarSelo: document.getElementById('mostrarSelo').checked,
-    debug: document.getElementById('debug').checked,
-    regras
-  }, () => {
-    const ok = document.getElementById('ok');
-    ok.style.color = semCondicao.length ? '#b26b00' : '#1a7f37';
-    ok.textContent = semCondicao.length
-      ? 'Salvo. Atenção: "' + semCondicao.map((r) => r.nome).join('", "') + '" não tem texto nem minutos e não vai disparar.'
-      : 'Salvo!';
-    setTimeout(() => (ok.textContent = ''), 4000);
-  });
-};
-
-// ---------- Versão ----------
-document.getElementById('versao').textContent = 'v' + chrome.runtime.getManifest().version;
-
-// ---------- Exportar / Importar ----------
-const CHAVES = ['ativo', 'mostrarSelo', 'debug', 'regras'];
 
 function avisar(txt, cor) {
   const ok = document.getElementById('ok');
   ok.style.color = cor || '#1a7f37';
   ok.textContent = txt;
-  setTimeout(() => (ok.textContent = ''), 5000);
+  clearTimeout(ok._t);
+  ok._t = setTimeout(() => (ok.textContent = ''), 6000);
 }
+
+document.getElementById('salvar').onclick = () => {
+  lerRegras();
+  lerAvisos();
+  const semCondicao = regras.filter((r) => !r.texto && r.minutos === '');
+  const semDia = avisos.filter((a) => a.ativo && !a.dias.length);
+  chrome.storage.sync.set({
+    ativo: document.getElementById('ativo').checked,
+    mostrarSelo: document.getElementById('mostrarSelo').checked,
+    debug: document.getElementById('debug').checked,
+    regras,
+    avisos
+  }, () => {
+    if (chrome.runtime.lastError) return avisar('Erro ao salvar: ' + chrome.runtime.lastError.message, '#b00');
+    const alertas = [];
+    if (semCondicao.length) alertas.push('a regra "' + semCondicao.map((r) => r.nome).join('", "') + '" não tem texto nem minutos');
+    if (semDia.length) alertas.push('o aviso "' + semDia.map((a) => a.nome).join('", "') + '" não tem nenhum dia marcado');
+    avisar(alertas.length ? 'Salvo. Atenção: ' + alertas.join('; ') + ' e não vai disparar.' : 'Salvo!', alertas.length ? '#b26b00' : '#1a7f37');
+  });
+};
+
+// ===================== Versão =====================
+document.getElementById('versao').textContent = 'v' + chrome.runtime.getManifest().version;
+
+// ===================== Exportar / Importar =====================
+const CHAVES = ['ativo', 'mostrarSelo', 'debug', 'regras', 'avisos'];
 
 document.getElementById('exportar').onclick = () => {
   chrome.storage.sync.get(CHAVES, (cfg) => {
     if (!Array.isArray(cfg.regras)) cfg.regras = regras;
+    if (!Array.isArray(cfg.avisos)) cfg.avisos = avisos;
     const dados = {
       app: 'freshchat-destaques',
       versao: chrome.runtime.getManifest().version,
@@ -107,14 +189,13 @@ document.getElementById('exportar').onclick = () => {
     const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const hoje = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = 'freshchat-destaques-config-' + hoje + '.json';
+    a.download = 'freshchat-destaques-config-' + new Date().toISOString().slice(0, 10) + '.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    avisar('Arquivo exportado (' + (cfg.regras || []).length + ' regras).');
+    avisar('Arquivo exportado (' + cfg.regras.length + ' regras e ' + cfg.avisos.length + ' avisos).');
   });
 };
 
@@ -129,6 +210,8 @@ if (location.hash === '#importar') {
   avisar('Clique em "Importar configurações" para escolher o arquivo.', '#1f6feb');
 }
 
+const COR_OK = (c, padrao) => (/^#[0-9a-f]{6}$/i.test(c) ? c : padrao);
+
 function validarRegra(r, i) {
   if (!r || typeof r !== 'object') throw new Error('regra ' + (i + 1) + ' inválida');
   return {
@@ -139,8 +222,22 @@ function validarRegra(r, i) {
     modoTexto: ['palavra', 'exato', 'contem'].includes(r.modoTexto) ? r.modoTexto : 'palavra',
     minutos: r.minutos === '' || r.minutos === null || r.minutos === undefined || isNaN(Number(r.minutos)) ? '' : Number(r.minutos),
     filtro: String(r.filtro || ''),
-    cor: /^#[0-9a-f]{6}$/i.test(r.cor) ? r.cor : '#d00000',
+    cor: COR_OK(r.cor, '#d00000'),
     piscar: !!r.piscar
+  };
+}
+
+function validarAviso(a, i) {
+  if (!a || typeof a !== 'object') throw new Error('aviso ' + (i + 1) + ' inválido');
+  return {
+    id: String(a.id || 'a' + Date.now() + i),
+    nome: String(a.nome || 'Aviso ' + (i + 1)),
+    ativo: a.ativo !== false,
+    hora: /^\d{2}:\d{2}$/.test(a.hora) ? a.hora : '00:00',
+    dias: Array.isArray(a.dias) ? a.dias.map(Number).filter((d) => d >= 0 && d <= 6) : [1, 2, 3, 4, 5],
+    cor: COR_OK(a.cor, '#d00000'),
+    mensagem: String(a.mensagem || ''),
+    notificacao: a.notificacao !== false
   };
 }
 
@@ -151,29 +248,32 @@ document.getElementById('arquivo').onchange = async (e) => {
   try {
     const dados = JSON.parse(await f.text());
     const cfg = dados.config || dados;
-    if (!Array.isArray(cfg.regras)) throw new Error('o arquivo não tem regras');
+    if (!Array.isArray(cfg.regras) && !Array.isArray(cfg.avisos)) throw new Error('o arquivo não tem regras nem avisos');
     const novo = {
       ativo: cfg.ativo !== false,
       mostrarSelo: cfg.mostrarSelo !== false,
       debug: !!cfg.debug,
-      regras: cfg.regras.map(validarRegra)
+      regras: (cfg.regras || []).map(validarRegra),
+      avisos: (cfg.avisos || []).map(validarAviso)
     };
-    if (!confirm('Importar ' + novo.regras.length + ' regra(s)?\nIsso substitui as regras atuais.')) return;
+    if (!confirm('Importar ' + novo.regras.length + ' regra(s) e ' + novo.avisos.length + ' aviso(s)?\nIsso substitui as configurações atuais.')) return;
     chrome.storage.sync.set(novo, () => {
       if (chrome.runtime.lastError) return avisar('Erro ao salvar: ' + chrome.runtime.lastError.message, '#b00');
       regras = novo.regras;
+      avisos = novo.avisos;
       document.getElementById('ativo').checked = novo.ativo;
       document.getElementById('mostrarSelo').checked = novo.mostrarSelo;
       document.getElementById('debug').checked = novo.debug;
-      desenhar();
-      avisar('Importado: ' + novo.regras.length + ' regra(s). Já está valendo no Freshchat.');
+      desenharRegras();
+      desenharAvisos();
+      avisar('Importado: ' + novo.regras.length + ' regra(s) e ' + novo.avisos.length + ' aviso(s). Já está valendo.');
     });
   } catch (err) {
     avisar('Arquivo inválido: ' + err.message, '#b00');
   }
 };
 
-// ---------- Atualização ----------
+// ===================== Atualização =====================
 function mostrarAtualizacao(e) {
   const box = document.getElementById('atualiza');
   if (!e) { box.style.display = 'none'; return; }

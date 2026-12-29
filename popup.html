@@ -6,21 +6,41 @@
   * { box-sizing: border-box; }
   body { font-family: system-ui, sans-serif; width: 480px; margin: 0; padding: 14px; color: #222; font-size: 13px; }
   h1 { font-size: 15px; margin: 0 0 8px; }
+  .versao { font-size: 11px; color: #999; font-weight: 400; margin-left: 6px; }
+
+  /* Abas */
+  .abas { display: flex; gap: 4px; border-bottom: 2px solid #e5e7eb; margin-bottom: 12px; }
+  .aba { flex: 1; padding: 8px 10px; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: 13px; color: #666;
+         border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 6px 6px 0 0; }
+  .aba:hover { background: #f3f4f6; }
+  .aba.ativa { color: #1f6feb; border-bottom-color: #1f6feb; }
+  .painel { display: none; }
+  .painel.ativo { display: block; }
+
   .topo { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
   .check { display: flex; align-items: center; gap: 6px; }
-  .regra { border: 1px solid #ddd; border-left: 6px solid var(--cor, #d00000); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
+  .cartao { border: 1px solid #ddd; border-left: 6px solid var(--cor, #d00000); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
   .linha { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
   .linha label { font-size: 11px; color: #555; display: block; margin-bottom: 2px; }
   .campo { flex: 1; }
-  input[type=text], input[type=number], select { width: 100%; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; }
+  input[type=text], input[type=number], input[type=time], select, textarea { width: 100%; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; font-family: inherit; }
+  textarea { resize: vertical; min-height: 54px; }
   input[type=color] { width: 44px; height: 30px; padding: 0; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
   .nome { font-weight: 600; }
   .acoes { display: flex; gap: 4px; margin-left: auto; }
-  .acoes button { border: 1px solid #ccc; background: #fff; border-radius: 5px; cursor: pointer; padding: 2px 7px; font-size: 12px; }
+  .acoes button { border: 1px solid #ccc; background: #fff; border-radius: 5px; cursor: pointer; padding: 2px 7px; font-size: 12px; white-space: nowrap; }
   .acoes .del { color: #b00; }
+  .dias { display: flex; gap: 3px; }
+  .dias label { display: flex; align-items: center; justify-content: center; width: 32px; height: 26px; border: 1px solid #ccc; border-radius: 6px;
+                font-size: 11px; color: #555; cursor: pointer; margin: 0; user-select: none; background: #fff; }
+  .dias input { display: none; }
+  .dias input:checked + span { color: #fff; }
+  .dias label:has(input:checked) { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .vazio { color: #888; text-align: center; padding: 14px; border: 1px dashed #ccc; border-radius: 8px; margin-bottom: 10px; }
+  .relogio { font-size: 12px; color: #555; margin-bottom: 10px; }
   .dica { font-size: 11px; color: #777; margin-top: 6px; }
   .bt { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
-  #add { background: #eee; color: #222; margin-bottom: 8px; }
+  .bt.add { background: #eee; color: #222; margin-bottom: 8px; }
   #salvar { background: #1f6feb; color: #fff; }
   .backup { display: flex; gap: 8px; margin-top: 10px; }
   .backup button { flex: 1; padding: 7px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
@@ -31,31 +51,48 @@
   #atualiza .bts { display: flex; gap: 6px; margin-top: 8px; }
   #atualiza button { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; font-weight: 600; font-size: 12px; }
   #atualiza button.prim { background: #1a7f37; color: #fff; border-color: #1a7f37; }
-  .versao { font-size: 11px; color: #999; font-weight: 400; margin-left: 6px; }
   #ok { font-size: 12px; color: #1a7f37; text-align: center; margin-top: 6px; min-height: 14px; }
 </style>
 </head>
 <body>
-  <h1>Destaques do Freshchat <span class="versao" id="versao"></span></h1>
-  <div class="topo">
-    <label class="check"><input type="checkbox" id="ativo"> Extensão ligada</label>
-    <label class="check"><input type="checkbox" id="mostrarSelo"> Selo de status</label>
-    <label class="check"><input type="checkbox" id="debug"> Diagnóstico (F12)</label>
-  </div>
+  <h1>Freshchat Destaques <span class="versao" id="versao"></span></h1>
   <div id="atualiza" style="display:none"></div>
-  <div id="regras"></div>
-  <button class="bt" id="add">+ Nova regra</button>
-  <button class="bt" id="salvar">Salvar</button>
+
+  <div class="abas">
+    <button class="aba ativa" data-aba="destaques">🎨 Destaques</button>
+    <button class="aba" data-aba="avisos">⏰ AVISOS</button>
+  </div>
+
+  <!-- ===================== DESTAQUES ===================== -->
+  <div class="painel ativo" id="painel-destaques">
+    <div class="topo">
+      <label class="check"><input type="checkbox" id="ativo"> Destaques ligados</label>
+      <label class="check"><input type="checkbox" id="mostrarSelo"> Selo de status</label>
+      <label class="check"><input type="checkbox" id="debug"> Diagnóstico (F12)</label>
+    </div>
+    <div id="regras"></div>
+    <button class="bt add" id="addRegra">+ Nova regra</button>
+    <div class="dica">Deixe <b>Texto</b> ou <b>Minutos</b> em branco para não usar essa condição. Se as duas estiverem preenchidas, as duas precisam ser verdadeiras. A primeira regra da lista que bater define a cor; use ▲▼ para mudar a prioridade.</div>
+  </div>
+
+  <!-- ===================== AVISOS ===================== -->
+  <div class="painel" id="painel-avisos">
+    <div class="relogio" id="relogio"></div>
+    <div id="avisos"></div>
+    <button class="bt add" id="addAviso">+ Novo aviso</button>
+    <div class="dica">No horário marcado, a tela do Freshchat (e a do ADM, se estiver aberta) fica coberta com a cor escolhida e abre um popup com a mensagem. O aviso usa o relógio do computador e só funciona com o Chrome aberto. Use <b>▶ Testar</b> para ver como fica (deixe o Freshchat aberto em alguma aba).</div>
+  </div>
+
+  <button class="bt" id="salvar" style="margin-top:10px">Salvar</button>
   <div id="ok"></div>
   <div class="backup">
-    <button id="exportar" title="Baixa um arquivo com todas as regras e opções">⬇ Exportar configurações</button>
-    <button id="importar" title="Carrega as regras e opções de um arquivo exportado">⬆ Importar configurações</button>
+    <button id="exportar" title="Baixa um arquivo com todas as regras, avisos e opções">⬇ Exportar configurações</button>
+    <button id="importar" title="Carrega as regras, avisos e opções de um arquivo exportado">⬆ Importar configurações</button>
   </div>
   <input type="file" id="arquivo" accept=".json,application/json" style="display:none">
-  <div class="dica">Deixe <b>Texto</b> ou <b>Minutos</b> em branco para não usar essa condição. Se as duas estiverem preenchidas, as duas precisam ser verdadeiras. A primeira regra da lista que bater define a cor; use ▲▼ para mudar a prioridade.</div>
 
-  <template id="tpl">
-    <div class="regra">
+  <template id="tpl-regra">
+    <div class="cartao">
       <div class="linha">
         <label class="check"><input type="checkbox" class="f-ativa"></label>
         <input type="text" class="f-nome nome" placeholder="Nome da regra">
@@ -74,6 +111,40 @@
         <div class="campo"><label>Só nos filtros (separe com ;)</label><input type="text" class="f-filtro" placeholder="vazio = qualquer filtro"></div>
         <div><label>Cor</label><input type="color" class="f-cor"></div>
         <div><label>Piscar</label><input type="checkbox" class="f-piscar"></div>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-aviso">
+    <div class="cartao">
+      <div class="linha">
+        <label class="check" title="Ligar/desligar este aviso"><input type="checkbox" class="a-ativo"></label>
+        <input type="text" class="a-nome nome" placeholder="Título do aviso (ex: Almoço)">
+        <div class="acoes">
+          <button class="testar" title="Mostra o aviso agora, para ver como fica">▶ Testar</button>
+          <button class="del" title="Excluir">✕</button>
+        </div>
+      </div>
+      <div class="linha">
+        <div style="width:110px"><label>Horário</label><input type="time" class="a-hora"></div>
+        <div class="campo"><label>Dias</label>
+          <div class="dias">
+            <label title="Domingo"><input type="checkbox" value="0">D</label>
+            <label title="Segunda"><input type="checkbox" value="1">S</label>
+            <label title="Terça"><input type="checkbox" value="2">T</label>
+            <label title="Quarta"><input type="checkbox" value="3">Q</label>
+            <label title="Quinta"><input type="checkbox" value="4">Q</label>
+            <label title="Sexta"><input type="checkbox" value="5">S</label>
+            <label title="Sábado"><input type="checkbox" value="6">S</label>
+          </div>
+        </div>
+        <div><label>Cor</label><input type="color" class="a-cor"></div>
+      </div>
+      <div class="linha">
+        <div class="campo"><label>Mensagem do popup</label><textarea class="a-msg" placeholder="ex: Hora de mandar o aviso de fim de expediente!"></textarea></div>
+      </div>
+      <div class="linha">
+        <label class="check"><input type="checkbox" class="a-notif"> Também mostrar notificação do Windows</label>
       </div>
     </div>
   </template>

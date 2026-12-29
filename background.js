@@ -120,3 +120,89 @@ chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   verificarAtualizacao().then(responder);
   return true;
 });
+
+// ================= AVISOS (relógio do computador) =================
+const URLS_AVISOS = ['https://*.freshchat.com/*', 'https://*.myfreshworks.com/*', 'https://adm.nextfit.com.br/*'];
+const JANELA_MIN = 3; // se o Chrome "acordar" atrasado, ainda dispara até 3 min depois do horário
+const dois = (n) => String(n).padStart(2, '0');
+
+function garantirRelogio() {
+  chrome.alarms.get('relogioAvisos', (a) => {
+    if (!a) chrome.alarms.create('relogioAvisos', { periodInMinutes: 1, when: Date.now() + 1000 });
+  });
+}
+garantirRelogio();
+chrome.runtime.onStartup.addListener(garantirRelogio);
+chrome.runtime.onInstalled.addListener(garantirRelogio);
+
+async function enviarParaAbas(msg) {
+  const abas = await chrome.tabs.query({ url: URLS_AVISOS });
+  let mostradas = 0;
+  for (const aba of abas) {
+    try {
+      await chrome.tabs.sendMessage(aba.id, msg, { frameId: 0 });
+      mostradas++;
+    } catch (e) {
+      // aba aberta antes da extensão ser carregada: coloca o script e tenta de novo
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['avisos.js'] });
+        await chrome.tabs.sendMessage(aba.id, msg, { frameId: 0 });
+        mostradas++;
+      } catch (e2) { /* aba sem acesso (ex.: carregando): ignora */ }
+    }
+  }
+  return mostradas;
+}
+
+async function dispararAviso(aviso, horaTexto) {
+  const abas = await enviarParaAbas({ tipo: 'mostrarAviso', aviso, hora: horaTexto });
+  if (aviso.notificacao !== false) {
+    chrome.notifications.create('aviso-' + aviso.id + '-' + Date.now(), {
+      type: 'basic',
+      iconUrl: 'icon128.png',
+      title: '⏰ ' + (aviso.nome || 'Aviso'),
+      message: aviso.mensagem || ('Aviso das ' + (horaTexto || aviso.hora)),
+      priority: 2,
+      requireInteraction: true
+    });
+  }
+  return abas;
+}
+
+async function checarAvisos() {
+  const { avisos = [] } = await chrome.storage.sync.get('avisos');
+  if (!avisos.length) return;
+  const agora = new Date();
+  const hoje = agora.getFullYear() + '-' + dois(agora.getMonth() + 1) + '-' + dois(agora.getDate());
+  const { avisosDisparados = {} } = await chrome.storage.local.get('avisosDisparados');
+  let mudou = false;
+  for (const a of avisos) {
+    if (a.ativo === false || !/^\d{2}:\d{2}$/.test(a.hora || '')) continue;
+    if (!(a.dias || []).includes(agora.getDay())) continue;
+    const [h, m] = a.hora.split(':').map(Number);
+    const alvo = new Date(agora);
+    alvo.setHours(h, m, 0, 0);
+    const atraso = agora - alvo;
+    if (atraso < 0 || atraso > JANELA_MIN * 60000) continue;
+    const chave = hoje + ' ' + a.hora;
+    if (avisosDisparados[a.id] === chave) continue; // já disparou hoje neste horário
+    avisosDisparados[a.id] = chave;
+    mudou = true;
+    await dispararAviso(a, a.hora);
+  }
+  if (mudou) await chrome.storage.local.set({ avisosDisparados });
+}
+
+chrome.alarms.onAlarm.addListener((al) => { if (al.name === 'relogioAvisos') checarAvisos(); });
+
+chrome.runtime.onMessage.addListener((msg, _s, responder) => {
+  if (msg?.tipo === 'testarAviso' && msg.aviso) {
+    const d = new Date();
+    dispararAviso(msg.aviso, dois(d.getHours()) + ':' + dois(d.getMinutes())).then((abas) => responder({ abas }));
+    return true;
+  }
+  if (msg?.tipo === 'fecharAviso') {
+    enviarParaAbas({ tipo: 'fecharAviso', id: msg.id }).then(() => responder({ ok: true }));
+    return true;
+  }
+});
