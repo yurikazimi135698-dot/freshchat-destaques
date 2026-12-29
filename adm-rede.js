@@ -2,10 +2,41 @@
 // Só OBSERVA as respostas de dados (JSON) que o próprio ADM pede ao servidor, sem alterar nada.
 // Serve para a extensão aprender qual pedido traz a lista de clientes e, depois,
 // consultar a data "Desde" direto, sem abrir janela nem mexer na tela.
-// IMPORTANTE: só liga nas janelinhas de consulta que a própria extensão abre (marcadas com __fcConsulta).
-// Nas suas abas do ADM e na aba do "Buscar no ADM" não faz nada.
+// IMPORTANTE: só liga nas abas que a própria extensão abriu:
+// - janelinha de consulta da data (__fcConsulta): observa os dados e "finge" que está visível;
+// - aba do "Buscar no ADM" (__fcGravar): só observa os dados (para aprender a consulta rápida).
+// Nas SUAS abas do ADM não faz nada.
 (() => {
-  try { if (sessionStorage.getItem('__fcConsulta') !== '1') return; } catch (_) { return; }
+  let consulta = false, gravar = false;
+  try {
+    consulta = sessionStorage.getItem('__fcConsulta') === '1';
+    gravar = consulta || sessionStorage.getItem('__fcGravar') === '1';
+  } catch (_) { return; }
+  if (!gravar) return;
+
+  // A janelinha de consulta fica ATRÁS da janela do Chrome. Coberta, o Chrome a trata como invisível e
+  // pausa a montagem da tela (requestAnimationFrame) -> a pesquisa "parava" até alguém entrar nela.
+  // Aqui o ADM passa a enxergar a página como visível e as animações continuam rodando.
+  if (consulta && !window.__fcVisivel) {
+    window.__fcVisivel = true;
+    try {
+      const desc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+      const escondidaDeVerdade = () => { try { return desc.get.call(document); } catch (_) { return false; } };
+      Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get() { return false; } });
+      Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get() { return 'visible'; } });
+      document.hasFocus = () => true;
+      document.addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true);
+      window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
+      const rafOriginal = window.requestAnimationFrame.bind(window);
+      const cafOriginal = window.cancelAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        if (!escondidaDeVerdade()) return rafOriginal(cb);
+        return -setTimeout(() => cb(performance.now()), 16); // id negativo = temporizador
+      };
+      window.cancelAnimationFrame = (id) => (id < 0 ? clearTimeout(-id) : cafOriginal(id));
+    } catch (_) {}
+  }
+
   if (window.__fcRede) return;
   const registro = [];
   window.__fcRede = registro;

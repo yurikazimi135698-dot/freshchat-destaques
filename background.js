@@ -37,34 +37,92 @@ async function entregarEmail(tabId, email) {
 
 // ---------- Aba própria do "Buscar no ADM" ----------
 // A extensão usa uma aba do ADM só dela, para não mexer na aba que você está usando.
-// 1º clique: cria essa aba (copiando uma aba do ADM já logada, para entrar logada). Depois: reaproveita.
-// Se você fechar essa aba, no próximo clique ela cria outra.
-async function abaDaBusca() {
-  const { abaBuscaId } = await chrome.storage.session.get('abaBuscaId');
-  if (abaBuscaId) {
+// A aba fica MARCADA por dentro (sessionStorage "__fcAbaBusca"), então a extensão a reconhece
+// mesmo depois de ser atualizada/recarregada (antes ela "esquecia" e abria um ADM novo).
+// Se não existir nenhuma aba marcada, cria uma (copiando uma aba do ADM já logada).
+
+const abaMarcada = async (tabId) => {
+  try {
+    const [r] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => sessionStorage.getItem('__fcAbaBusca') === '1' && sessionStorage.getItem('__fcConsulta') !== '1'
+    });
+    return !!(r && r.result);
+  } catch (_) { return false; }
+};
+
+async function marcarAbaDaBusca(tabId) {
+  // tenta até a marca "pegar" (logo depois de criar, a aba ainda pode estar em branco/carregando)
+  for (let i = 0; i < 8; i++) {
     try {
-      const t = await chrome.tabs.get(abaBuscaId);
-      if (t && /^https:\/\/adm\.nextfit\.com\.br\//.test(t.url || t.pendingUrl || '')) return { aba: t, nova: false };
-    } catch (e) { /* aba foi fechada */ }
+      await chrome.scripting.executeScript({
+        target: { tabId }, world: 'MAIN',
+        func: () => { sessionStorage.setItem('__fcAbaBusca', '1'); sessionStorage.setItem('__fcGravar', '1'); }
+      });
+      await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: ['adm-rede.js'] });
+      if (await abaMarcada(tabId)) return true;
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 700));
+    await esperarCarregar(tabId);
   }
-  const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
-    .filter((a) => !abasDeConsulta.has(a.id) && !/\/login/.test(a.url || ''));
-  const origem = admAbertas.find((a) => (a.url || '').includes('/cliente')) || admAbertas[0];
+  return false;
+}
+
+async function abaDaBusca() {
+  // abas do ADM em janelas normais (as janelinhas de consulta ficam de fora)
+  const admNormais = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*', windowType: 'normal' }))
+    .filter((a) => !abasDeConsulta.has(a.id));
+  // 1) a que está guardada  2) qualquer aba marcada como "do botão" (a mais usada por último)
+  const { abaBuscaId } = await chrome.storage.local.get('abaBuscaId');
+  const ordem = admNormais.slice().sort((x, y) => (x.id === abaBuscaId ? -1 : y.id === abaBuscaId ? 1 : (y.lastAccessed || 0) - (x.lastAccessed || 0)));
+  for (const a of ordem) {
+    if (await abaMarcada(a.id)) {
+      if (a.id !== abaBuscaId) await chrome.storage.local.set({ abaBuscaId: a.id });
+      await marcarAbaDaBusca(a.id); // garante o observador ligado nesta página
+      return { aba: a, nova: false };
+    }
+  }
+  // 3) não tem: cria uma, copiando uma aba logada
+  const logadas = admNormais.filter((a) => !/\/login/.test(a.url || ''));
+  const origem = logadas.find((a) => (a.url || '').includes('/cliente')) || logadas[0];
   let aba;
   if (origem) {
     aba = await chrome.tabs.duplicate(origem.id); // a cópia leva o login junto
     await esperarCarregar(aba.id);
   } else {
     aba = await chrome.tabs.create({ url: ADM_LISTA, active: true }); // sem ADM aberto: abre um novo (pode pedir login)
+    await esperarCarregar(aba.id);
   }
-  await chrome.storage.session.set({ abaBuscaId: aba.id });
+  await marcarAbaDaBusca(aba.id);
+  await chrome.storage.local.set({ abaBuscaId: aba.id });
   return { aba: await chrome.tabs.get(aba.id), nova: true };
 }
 
 chrome.tabs.onRemoved.addListener(async (id) => {
-  const { abaBuscaId } = await chrome.storage.session.get('abaBuscaId');
-  if (abaBuscaId === id) await chrome.storage.session.remove('abaBuscaId');
+  const { abaBuscaId } = await chrome.storage.local.get('abaBuscaId');
+  if (abaBuscaId === id) await chrome.storage.local.remove('abaBuscaId');
 });
+
+// Depois do "Buscar no ADM": se VOCÊ aplicar a pesquisa na aba do botão, a extensão aproveita para
+// aprender a consulta rápida da data (sem precisar da janelinha). Só enquanto ela ainda não aprendeu.
+async function aprenderNaAbaDoBotao(tabId, email) {
+  const { admReceita } = await chrome.storage.local.get('admReceita');
+  if (admReceita) return;
+  for (let i = 0; i < 60; i++) { // até ~3 minutos
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId }, func: (e) => (window.__fcAdmBusca && window.__fcAdmBusca.estado ? window.__fcAdmBusca.estado(e) : null), args: [email]
+      });
+      const st = r && r.result;
+      if (!st || !st.noFiltro || !st.respondeu || st.carregando || !st.linhas || !st.linhas.length) continue;
+      const ap = await aprenderReceita(tabId, email, st.linhas);
+      if (ap.ok) return;
+    } catch (_) {
+      if (!(await chrome.tabs.get(tabId).catch(() => null))) return; // aba fechada
+    }
+  }
+}
 
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg?.tipo !== 'abrirAdm' || !msg.email) return;
@@ -82,6 +140,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
       }
       await entregarEmail(aba.id, msg.email);
       responder({ ok: true });
+      marcarAbaDaBusca(aba.id).catch(() => {}); // reforça a marca (a página já está carregada aqui)
+      aprenderNaAbaDoBotao(aba.id, msg.email).catch(() => {});
     } catch (e) {
       console.warn('[Buscar no ADM]', e);
       responder({ ok: false, erro: String(e) });
@@ -256,7 +316,7 @@ async function abrirAbaDeConsulta() {
       catch (e2) { return await chrome.windows.create({ ...base, type: 'popup', focused: false }); }
     }
   };
-  const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
+  const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*', windowType: 'normal' }))
     .filter((a) => !abasDeConsulta.has(a.id) && !/\/login/.test(a.url || ''));
   const origem = admAbertas.find((a) => (a.url || '').includes('/cliente')) || admAbertas[0];
   let aba;
@@ -551,7 +611,15 @@ async function consultarDesde(email, forcar) {
   if (emAndamento.has(chave)) return emAndamento.get(chave);
   // 1º tenta a consulta rápida; se não der (ou não achar ninguém), confirma pela tela.
   // As consultas pela tela vão uma por vez (cada uma usa sua própria janela).
-  const pelaTela = () => (filaDesde = filaDesde.then(() => executarConsultaDesde(email)));
+  const comLimite = () => Promise.race([
+    executarConsultaDesde(email),
+    new Promise((r) => setTimeout(() => r({ ok: false, erro: 'tempo esgotado: o ADM demorou demais para responder' }), 50000))
+  ]).finally(() => {
+    // se estourou o tempo, fecha a janelinha que ficou aberta
+    for (const id of abasDeConsulta) chrome.tabs.remove(id).catch(() => {});
+    abasDeConsulta.clear();
+  });
+  const pelaTela = () => (filaDesde = filaDesde.then(comLimite));
   const p = consultaRapida(email).catch(() => null)
     // só aceita a consulta rápida quando ela ACHA o cliente; se vier vazia, confirma pela tela
     .then((r) => (r && r.ok && r.linhas.length ? r : pelaTela()))

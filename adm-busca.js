@@ -318,5 +318,14 @@
     return { ok: true, linhas, total: totalTexto() };
   }
 
-  window.__fcAdmBusca = { buscar, aplicarBusca, lerResultado, versao: VERSAO };
+  // Para aprender a consulta rápida na aba do botão, quando VOCÊ aplica a pesquisa lá
+  function estado(email) {
+    const e = normalizar(email);
+    const campo = acharCampo();
+    const noFiltro = (campo && normalizar(campo.value) === e) || decodeURIComponent(location.href).toLowerCase().includes(e);
+    const respondeu = (document.documentElement.getAttribute('data-fc-rede') || '').includes(e);
+    return { noFiltro, respondeu, carregando: carregando(), linhas: noFiltro && respondeu ? lerTabela() : null };
+  }
+
+  window.__fcAdmBusca = { buscar, aplicarBusca, lerResultado, estado, versao: VERSAO };
 })();
