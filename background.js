@@ -237,28 +237,45 @@ const VALIDADE_DESDE = 12 * 60 * 60 * 1000; // guarda o resultado por 12 h
 let filaDesde = Promise.resolve();
 const emAndamento = new Map();
 
-// Abre uma aba para a consulta. Se você já tem o ADM aberto e logado, DUPLICA essa aba
-// (a cópia leva o login junto, porque o ADM guarda o login por aba). Senão, abre uma aba nova.
+// Abre a consulta numa JANELA PEQUENA no canto da tela (visível, sem roubar o foco).
+// Precisa estar visível: com a aba escondida, o ADM não termina de montar a tela.
+// Se você já tem o ADM aberto e logado, a janela é uma CÓPIA dessa aba (a cópia leva o login junto).
 async function abrirAbaDeConsulta() {
-  const anteriores = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const ativaAntes = anteriores[0];
+  const janelaAtual = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  const ativaAntes = janelaAtual ? (await chrome.tabs.query({ active: true, windowId: janelaAtual.id }))[0] : null;
+  const L = 760, A = 520;
+  const pos = janelaAtual && janelaAtual.width
+    ? { left: Math.max(0, janelaAtual.left + janelaAtual.width - L - 20), top: Math.max(0, janelaAtual.top + janelaAtual.height - A - 20) }
+    : {};
+  // tenta abrir no canto; se o Chrome recusar a posição (tela pequena), abre onde ele quiser
+  const criarJanela = async (base) => {
+    try {
+      return await chrome.windows.create({ ...base, type: 'popup', focused: false, width: L, height: A, ...pos });
+    } catch (e) {
+      try { return await chrome.windows.create({ ...base, type: 'popup', focused: false, width: L, height: A }); }
+      catch (e2) { return await chrome.windows.create({ ...base, type: 'popup', focused: false }); }
+    }
+  };
   const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
     .filter((a) => !abasDeConsulta.has(a.id) && !/\/login/.test(a.url || ''));
   const origem = admAbertas.find((a) => (a.url || '').includes('/cliente')) || admAbertas[0];
   let aba;
   if (origem) {
-    aba = await chrome.tabs.duplicate(origem.id);
+    aba = await chrome.tabs.duplicate(origem.id); // a cópia leva o login junto
+    abaEmUso = aba;
     abasDeConsulta.add(aba.id);
-    // a cópia abre na frente: devolve o foco para onde você estava
+    await criarJanela({ tabId: aba.id });
     if (ativaAntes) await chrome.tabs.update(ativaAntes.id, { active: true }).catch(() => {});
-    else await chrome.tabs.update(origem.id, { active: true }).catch(() => {});
+    if (janelaAtual) await chrome.windows.update(janelaAtual.id, { focused: true }).catch(() => {});
     await esperarCarregar(aba.id);
-    await chrome.tabs.update(aba.id, { url: ADM_LISTA, active: false });
+    await chrome.tabs.update(aba.id, { url: ADM_LISTA });
     await new Promise((r) => setTimeout(r, 400));
   } else {
-    const janela = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-    aba = await chrome.tabs.create({ url: 'about:blank', active: false, ...(janela ? { windowId: janela.id } : {}) });
+    const jan = await criarJanela({ url: 'about:blank' });
+    aba = jan.tabs[0];
+    abaEmUso = aba;
     abasDeConsulta.add(aba.id);
+    if (janelaAtual) await chrome.windows.update(janelaAtual.id, { focused: true }).catch(() => {});
     await new Promise((r) => setTimeout(r, 300));
     await chrome.tabs.update(aba.id, { url: ADM_LISTA });
     await new Promise((r) => setTimeout(r, 300));
@@ -266,8 +283,11 @@ async function abrirAbaDeConsulta() {
   return { aba, duplicada: !!origem };
 }
 
+let abaEmUso = null; // aba de consulta aberta agora (para fechar mesmo se der erro no meio)
+
 async function executarConsultaDesde(email) {
   let aba = null, duplicada = false;
+  abaEmUso = null;
   try {
     ({ aba, duplicada } = await abrirAbaDeConsulta());
     await esperarCarregar(aba.id);
@@ -287,9 +307,11 @@ async function executarConsultaDesde(email) {
   } catch (e) {
     return { ok: false, erro: String(e.message || e) };
   } finally {
-    if (aba) {
-      abasDeConsulta.delete(aba.id);
-      chrome.tabs.remove(aba.id).catch(() => {});
+    const fechar = aba || abaEmUso;
+    abaEmUso = null;
+    if (fechar) {
+      abasDeConsulta.delete(fechar.id);
+      chrome.tabs.remove(fechar.id).catch(() => {});
     }
   }
 }

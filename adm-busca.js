@@ -267,19 +267,36 @@
       if (lerTabela() === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
     }
     const antes = retrato();
-    colar(input, email);
-    await esperar(300);
-    const aplicar = acharBotao('Aplicar filtros');
-    if (aplicar) aplicar.click();
-    else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-    // espera o resultado mudar e assentar
-    const fim = Date.now() + 20000;
-    let ultimo = antes, desde = Date.now();
-    while (Date.now() < fim) {
-      await esperar(300);
-      const agora = retrato();
-      if (agora !== ultimo) { ultimo = agora; desde = Date.now(); continue; }
-      if (agora !== antes && Date.now() - desde >= 1000) break;
+
+    // cola e confere se o email ficou (o ADM pode limpar o campo enquanto carrega)
+    for (let t = 0; t < 8; t++) {
+      input = acharCampo() || input;
+      colar(input, email);
+      await esperar(600);
+      const atual = acharCampo() || input;
+      if (normalizar(atual.value) === normalizar(email)) break;
+    }
+
+    const aplicarFiltro = () => {
+      const b = acharBotao('Aplicar filtros');
+      if (b) b.click();
+      else (acharCampo() || input).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    };
+
+    // aplica e espera o resultado mudar e assentar; se nada aparecer, tenta mais uma vez
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const campo = acharCampo() || input;
+      if (normalizar(campo.value) !== normalizar(email)) colar(campo, email);
+      aplicarFiltro();
+      const fim = Date.now() + 15000;
+      let ultimo = antes, desde = Date.now();
+      while (Date.now() < fim) {
+        await esperar(300);
+        const agora = retrato();
+        if (agora !== ultimo) { ultimo = agora; desde = Date.now(); continue; }
+        if (agora !== antes && Date.now() - desde >= 1000) break;
+      }
+      if (lerTabela() !== null) break;
     }
     const linhas = lerTabela();
     if (linhas === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
