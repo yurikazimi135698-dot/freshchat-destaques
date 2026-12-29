@@ -283,6 +283,24 @@ async function abrirAbaDeConsulta() {
   return { aba, duplicada: !!origem };
 }
 
+const paginaTrocou = (e) => /Frame with ID|was removed|showing error page|No frame|Cannot access|tab was closed|navigat/i.test(String((e && e.message) || e));
+
+// Roda uma função na aba do ADM; se a página recarregar no meio, espera carregar e tenta de novo
+async function rodarNaAba(tabId, func, args, repetirSeTrocar) {
+  for (let i = 0; i < 5; i++) {
+    try {
+      await esperarCarregar(tabId);
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['adm-busca.js'] });
+      const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+      return r ? r.result : null;
+    } catch (e) {
+      if (!repetirSeTrocar || !paginaTrocou(e)) throw e;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  throw new Error('a página do ADM recarregou várias vezes seguidas');
+}
+
 let abaEmUso = null; // aba de consulta aberta agora (para fechar mesmo se der erro no meio)
 
 async function executarConsultaDesde(email) {
@@ -295,13 +313,22 @@ async function executarConsultaDesde(email) {
     if (!/^https:\/\/adm\.nextfit\.com\.br\//.test(atual.url || '') || /\/login/.test(atual.url || '')) {
       return { ok: false, erro: 'login', detalhe: duplicada ? 'o ADM pediu login até na cópia da sua aba' : 'nenhuma aba do ADM aberta e logada', url: atual.url };
     }
-    await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['adm-busca.js'] });
-    const [r] = await chrome.scripting.executeScript({
-      target: { tabId: aba.id },
-      func: (e) => window.__fcAdmBusca.consultar(e),
-      args: [email]
-    });
-    const res = r && r.result ? r.result : { ok: false, erro: 'sem resposta' };
+    // etapa 1 (colar + aplicar) e etapa 2 (ler), aguentando o ADM recarregar a página no meio
+    let res = null;
+    for (let rodada = 0; rodada < 3; rodada++) {
+      let r1;
+      try {
+        r1 = await rodarNaAba(aba.id, (e) => window.__fcAdmBusca.aplicarBusca(e), [email], false);
+      } catch (e) {
+        if (!paginaTrocou(e)) throw e;
+        r1 = { ok: true, aplicado: true }; // a página recarregou ao aplicar: normal
+      }
+      if (!r1 || !r1.ok) { res = r1 || { ok: false, erro: 'sem resposta' }; break; }
+      await new Promise((r) => setTimeout(r, 1200));
+      res = await rodarNaAba(aba.id, (e) => window.__fcAdmBusca.lerResultado(e), [email], true);
+      if (!res || res.erro !== 'filtro-perdido') break;
+    }
+    res = res || { ok: false, erro: 'sem resposta' };
     if (!res.ok) { res.url = atual.url; res.duplicada = duplicada; }
     return res;
   } catch (e) {

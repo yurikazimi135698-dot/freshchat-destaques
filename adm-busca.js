@@ -248,60 +248,62 @@
     }
   }
 
-  async function consultar(email) {
+  const carregando = () => [...document.querySelectorAll('.v-progress-linear, .v-progress-circular, [role=progressbar], .v-data-table__progress, .loading, .spinner')]
+    .some((el) => visivel(el) && el.getBoundingClientRect().width > 0);
+
+  async function esperarCampo(ms) {
     let input = null;
-    const inicio = Date.now();
-    while (!input && Date.now() - inicio < 20000) {
+    const fim = Date.now() + ms;
+    while (!input && Date.now() < fim) {
       input = acharCampo();
       if (!input) await esperar(300);
     }
-    if (!input) {
-      const txt = normalizar(document.body.innerText || '');
-      return { ok: false, erro: telaDeLogin() || /senha|entrar|login|acessar/.test(txt) ? 'login' : 'campo', diag: diagnostico() };
-    }
-    await esperarQuieto(1200, 8000); // deixa a lista inicial terminar de carregar
-    if (lerTabela() === null) {
-      // ainda sem a tabela: espera mais um pouco
-      const lim = Date.now() + 10000;
-      while (lerTabela() === null && Date.now() < lim) await esperar(300);
-      if (lerTabela() === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
-    }
-    const antes = retrato();
+    return input;
+  }
 
-    // cola e confere se o email ficou (o ADM pode limpar o campo enquanto carrega)
+  const erroSemCampo = () => {
+    const txt = normalizar(document.body.innerText || '');
+    return { ok: false, erro: telaDeLogin() || /senha|entrar|login|acessar/.test(txt) ? 'login' : 'campo', diag: diagnostico() };
+  };
+
+  // ETAPA 1: cola o email (conferindo) e clica em Aplicar filtros.
+  // O ADM pode RECARREGAR a página ao aplicar; por isso a leitura é feita depois, em outra etapa.
+  async function aplicarBusca(email) {
+    let input = await esperarCampo(20000);
+    if (!input) return erroSemCampo();
+    await esperarQuieto(1200, 8000); // deixa a lista inicial terminar de carregar
     for (let t = 0; t < 8; t++) {
       input = acharCampo() || input;
       colar(input, email);
       await esperar(600);
-      const atual = acharCampo() || input;
-      if (normalizar(atual.value) === normalizar(email)) break;
+      if (normalizar((acharCampo() || input).value) === normalizar(email)) break;
     }
+    const b = acharBotao('Aplicar filtros');
+    if (b) b.click();
+    else (acharCampo() || input).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    return { ok: true, aplicado: true };
+  }
 
-    const aplicarFiltro = () => {
-      const b = acharBotao('Aplicar filtros');
-      if (b) b.click();
-      else (acharCampo() || input).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-    };
-
-    // aplica e espera o resultado mudar e assentar; se nada aparecer, tenta mais uma vez
-    for (let tentativa = 0; tentativa < 2; tentativa++) {
-      const campo = acharCampo() || input;
-      if (normalizar(campo.value) !== normalizar(email)) colar(campo, email);
-      aplicarFiltro();
-      const fim = Date.now() + 15000;
-      let ultimo = antes, desde = Date.now();
-      while (Date.now() < fim) {
-        await esperar(300);
-        const agora = retrato();
-        if (agora !== ultimo) { ultimo = agora; desde = Date.now(); continue; }
-        if (agora !== antes && Date.now() - desde >= 1000) break;
-      }
-      if (lerTabela() !== null) break;
+  // ETAPA 2: espera o resultado assentar e lê a coluna "Desde".
+  // Só aceita se o filtro na tela for o email pedido (o recarregamento pode ter perdido a pesquisa).
+  async function lerResultado(email) {
+    const input = await esperarCampo(15000);
+    if (!input) return erroSemCampo();
+    const inicio = Date.now();
+    let ultimo = retrato(), desde = Date.now();
+    while (Date.now() - inicio < 20000) {
+      await esperar(300);
+      const agora = retrato();
+      if (agora !== ultimo || carregando()) { ultimo = agora; desde = Date.now(); continue; }
+      if (Date.now() - inicio >= 1500 && Date.now() - desde >= 1200 && lerTabela() !== null) break;
     }
+    const valor = normalizar((acharCampo() || input).value);
+    const naUrl = decodeURIComponent(location.href).toLowerCase().includes(normalizar(email));
+    if (valor !== normalizar(email) && !naUrl) return { ok: false, erro: 'filtro-perdido', diag: diagnostico() };
     const linhas = lerTabela();
     if (linhas === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
     return { ok: true, linhas, total: totalTexto() };
   }
 
-  window.__fcAdmBusca = { buscar, consultar };
+  window.__fcAdmBusca = { buscar, aplicarBusca, lerResultado };
 })();

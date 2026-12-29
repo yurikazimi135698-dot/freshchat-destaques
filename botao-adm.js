@@ -78,7 +78,7 @@
     if (!res) return { txt: '⏳ buscando data de início...', tit: 'Consultando o ADM em segundo plano', cor: '#6b7280', fundo: '#f3f4f6' };
     if (!res.ok) {
       const login = res.erro === 'login' || res.erro === 'campo' || res.erro === 'tabela';
-      const motivo = { login: 'o ADM pediu login', campo: 'não achei o campo "Pesquisa geral"', tabela: 'não achei a tabela com a coluna "Desde"' }[res.erro] || res.erro;
+      const motivo = { login: 'o ADM pediu login', campo: 'não achei o campo "Pesquisa geral"', tabela: 'não achei a tabela com a coluna "Desde"', 'filtro-perdido': 'o ADM recarregou e perdeu a pesquisa do email' }[res.erro] || res.erro;
       return {
         txt: res.erro === 'login' ? '⚠ Abra o ADM logado para ver a data' : '⚠ Não consegui ler a data',
         tit: 'Motivo: ' + motivo + (res.detalhe ? ' (' + res.detalhe + ')' : '') + (res.url ? '\nPágina: ' + res.url : '') +
