@@ -82,6 +82,7 @@
       return {
         txt: res.erro === 'login' ? '⚠ Abra o ADM logado para ver a data' : '⚠ Não consegui ler a data',
         tit: 'Motivo: ' + motivo + (res.detalhe ? ' (' + res.detalhe + ')' : '') + (res.url ? '\nPágina: ' + res.url : '') +
+          (res.diag ? '\nDiagnóstico: ' + JSON.stringify(res.diag) : '') +
           (res.erro === 'login' ? '\n\nDeixe uma aba do ADM aberta e logada neste Chrome e clique aqui para tentar de novo.' : '\n\nClique para tentar de novo.'),
         cor: '#92400e', fundo: '#fef3c7'
       };
@@ -110,6 +111,7 @@
     chrome.runtime.sendMessage({ tipo: 'consultarDesde', email, forcar }, (res) => {
       void chrome.runtime.lastError;
       resultados.set(email, { estado: 'pronto', res: res || { ok: false, erro: 'sem resposta' } });
+      if (!res || !res.ok) console.warn('[Freshchat Destaques] data de início: falhou', email, res);
       atualizarSelos(email);
     });
   }

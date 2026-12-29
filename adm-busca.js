@@ -144,35 +144,94 @@
   }
 
   // Lê a tabela de clientes: código, empresa e a data da coluna "Desde"
-  function lerTabela() {
+  const ICONES = /\b(arrow_(upward|downward|drop_down|drop_up)|expand_(more|less)|sort|info|more_vert|filter_list)\b/g;
+  const semIcones = (el) => {
+    const c = el.cloneNode(true);
+    c.querySelectorAll('i, svg, .material-icons, .v-icon, .mdi, [class*="icon"]').forEach((x) => x.remove());
+    return normalizar(c.textContent).replace(ICONES, ' ').replace(/\s+/g, ' ').trim();
+  };
+  const RE_DATA = /\d{2}\/\d{2}\/\d{4}/;
+
+  // Jeito 1: tabela HTML de verdade (<th> / <td>)
+  function lerTabelaHtml() {
     const cabecalhos = [...document.querySelectorAll('th, [role=columnheader]')];
-    // os ícones do ADM são texto (ex.: "arrow_downward"), por isso procura a palavra no meio do texto
-    const semIcones = (el) => {
-      const c = el.cloneNode(true);
-      c.querySelectorAll('i, svg, .material-icons, .v-icon, .mdi, [class*="icon"]').forEach((x) => x.remove());
-      return normalizar(c.textContent).replace(/\b(arrow_(upward|downward)|expand_(more|less)|sort)\b/g, ' ');
-    };
     const tem = (el, palavra) => new RegExp('(^|[^a-z])' + palavra).test(semIcones(el));
     const thDesde = cabecalhos.find((th) => tem(th, 'desde'));
     if (!thDesde) return null;
     const cols = [...thDesde.parentElement.children];
     const idx = (prefixo) => cols.findIndex((th) => tem(th, prefixo));
     const iDesde = cols.indexOf(thDesde), iCod = idx('cod'), iEmp = idx('empresa');
-    const tabela = thDesde.closest('table');
+    const tabela = thDesde.closest('table, [role=table], [role=grid]');
     const linhas = [];
-    for (const tr of tabela ? tabela.querySelectorAll('tbody tr') : []) {
+    for (const tr of tabela ? tabela.querySelectorAll('tbody tr, [role=row]') : []) {
       const tds = [...tr.children];
-      // pega a data da coluna "Desde"; se as colunas estiverem deslocadas, usa a primeira data da linha
-      let data = tds[iDesde] && (tds[iDesde].textContent || '').match(/\d{2}\/\d{2}\/\d{4}/);
-      if (!data) { const td = tds.find((t) => /\d{2}\/\d{2}\/\d{4}/.test(t.textContent || '')); data = td && td.textContent.match(/\d{2}\/\d{2}\/\d{4}/); }
+      if (tds.some((t) => t.matches('th, [role=columnheader]'))) continue;
+      let data = tds[iDesde] && (tds[iDesde].textContent || '').match(RE_DATA);
+      if (!data) { const td = tds.find((t) => RE_DATA.test(t.textContent || '')); data = td && td.textContent.match(RE_DATA); }
       if (!data) continue;
       linhas.push({
-        codigo: iCod >= 0 ? tds[iCod].textContent.trim() : '',
-        empresa: iEmp >= 0 ? tds[iEmp].textContent.trim() : '',
+        codigo: iCod >= 0 && tds[iCod] ? tds[iCod].textContent.trim() : '',
+        empresa: iEmp >= 0 && tds[iEmp] ? tds[iEmp].textContent.trim() : '',
         desde: data[0]
       });
     }
     return linhas;
+  }
+
+  // Jeito 2: pela posição na tela (funciona com qualquer montagem: tabela, blocos, grade...)
+  function pedacosDeTexto() {
+    const r = [];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const t = n.nodeValue.replace(/\s+/g, ' ').trim();
+      if (!t || n.parentElement?.closest('script, style, #fc-adm-aviso')) continue;
+      const rg = document.createRange();
+      rg.selectNodeContents(n);
+      const b = rg.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      r.push({ t, el: n.parentElement, x0: b.left, x1: b.right, y0: b.top, y1: b.bottom, cy: (b.top + b.bottom) / 2 });
+    }
+    return r;
+  }
+
+  function lerTabelaPorPosicao() {
+    const textos = pedacosDeTexto();
+    const titulo = (palavra) => textos.find((p) => {
+      const t = normalizar(p.t).replace(ICONES, ' ').replace(/[^a-z.]/g, '');
+      return t === palavra || t === palavra + '.';
+    });
+    const cDesde = titulo('desde');
+    if (!cDesde) return null;
+    const cCod = titulo('cod'), cEmp = titulo('empresa');
+    const mesmaColuna = (p, c, folgaEsq, folgaDir) => p.x1 >= c.x0 - folgaEsq && p.x0 <= c.x1 + folgaDir;
+    const datas = textos.filter((p) => p.y0 > cDesde.y1 - 2 && RE_DATA.test(p.t) && p.t.length <= 12 && mesmaColuna(p, cDesde, 40, 90));
+    const naLinha = (c, data) => c ? textos.filter((p) => Math.abs(p.cy - data.cy) < 14 && mesmaColuna(p, c, 30, 120)).map((p) => p.t).filter((t) => !normalizar(t).replace(ICONES, '').trim() === false && normalizar(t).replace(ICONES, '').trim()).join(' ').trim() : '';
+    return datas.map((d) => ({ codigo: naLinha(cCod, d), empresa: naLinha(cEmp, d), desde: d.t.match(RE_DATA)[0] }));
+  }
+
+  function lerTabela() {
+    const html = lerTabelaHtml();
+    if (html && html.length) return html;
+    const pos = lerTabelaPorPosicao();
+    if (pos) return pos;
+    return html; // [] se achou o cabeçalho mas nenhuma linha; null se não achou nada
+  }
+
+  // Diagnóstico para mostrar no aviso quando algo dá errado
+  function diagnostico() {
+    const textos = pedacosDeTexto().filter((p) => p.t.length <= 30);
+    const titulos = [...document.querySelectorAll('th, [role=columnheader]')].map(semIcones).filter(Boolean).slice(0, 10);
+    const desde = textos.filter((p) => /desde/i.test(p.t)).map((p) => p.t + '<' + p.el.tagName.toLowerCase() + '>').slice(0, 5);
+    return {
+      url: location.href,
+      total: totalTexto(),
+      campo: !!acharCampo(),
+      valorCampo: (acharCampo() || {}).value || '',
+      titulosTabela: titulos,
+      textosDesde: desde,
+      datasNaTela: textos.filter((p) => RE_DATA.test(p.t)).length
+    };
   }
 
   const retrato = () => totalTexto() + '|' + JSON.stringify(lerTabela() || []);
@@ -198,14 +257,14 @@
     }
     if (!input) {
       const txt = normalizar(document.body.innerText || '');
-      return { ok: false, erro: telaDeLogin() || /senha|entrar|login|acessar/.test(txt) ? 'login' : 'campo' };
+      return { ok: false, erro: telaDeLogin() || /senha|entrar|login|acessar/.test(txt) ? 'login' : 'campo', diag: diagnostico() };
     }
     await esperarQuieto(1200, 8000); // deixa a lista inicial terminar de carregar
     if (lerTabela() === null) {
       // ainda sem a tabela: espera mais um pouco
       const lim = Date.now() + 10000;
       while (lerTabela() === null && Date.now() < lim) await esperar(300);
-      if (lerTabela() === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela' };
+      if (lerTabela() === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
     }
     const antes = retrato();
     colar(input, email);
@@ -223,7 +282,7 @@
       if (agora !== antes && Date.now() - desde >= 1000) break;
     }
     const linhas = lerTabela();
-    if (linhas === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela' };
+    if (linhas === null) return { ok: false, erro: telaDeLogin() ? 'login' : 'tabela', diag: diagnostico() };
     return { ok: true, linhas, total: totalTexto() };
   }
 

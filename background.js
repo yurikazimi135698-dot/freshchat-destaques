@@ -35,26 +35,49 @@ async function entregarEmail(tabId, email) {
   throw erro;
 }
 
+// ---------- Aba própria do "Buscar no ADM" ----------
+// A extensão usa uma aba do ADM só dela, para não mexer na aba que você está usando.
+// 1º clique: cria essa aba (copiando uma aba do ADM já logada, para entrar logada). Depois: reaproveita.
+// Se você fechar essa aba, no próximo clique ela cria outra.
+async function abaDaBusca() {
+  const { abaBuscaId } = await chrome.storage.session.get('abaBuscaId');
+  if (abaBuscaId) {
+    try {
+      const t = await chrome.tabs.get(abaBuscaId);
+      if (t && /^https:\/\/adm\.nextfit\.com\.br\//.test(t.url || t.pendingUrl || '')) return { aba: t, nova: false };
+    } catch (e) { /* aba foi fechada */ }
+  }
+  const admAbertas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' }))
+    .filter((a) => !abasDeConsulta.has(a.id) && !/\/login/.test(a.url || ''));
+  const origem = admAbertas.find((a) => (a.url || '').includes('/cliente')) || admAbertas[0];
+  let aba;
+  if (origem) {
+    aba = await chrome.tabs.duplicate(origem.id); // a cópia leva o login junto
+    await esperarCarregar(aba.id);
+  } else {
+    aba = await chrome.tabs.create({ url: ADM_LISTA, active: true }); // sem ADM aberto: abre um novo (pode pedir login)
+  }
+  await chrome.storage.session.set({ abaBuscaId: aba.id });
+  return { aba: await chrome.tabs.get(aba.id), nova: true };
+}
+
+chrome.tabs.onRemoved.addListener(async (id) => {
+  const { abaBuscaId } = await chrome.storage.session.get('abaBuscaId');
+  if (abaBuscaId === id) await chrome.storage.session.remove('abaBuscaId');
+});
+
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg?.tipo !== 'abrirAdm' || !msg.email) return;
   (async () => {
     try {
-      const abas = (await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' })).filter((a) => !abasDeConsulta.has(a.id));
-      let aba = abas.find((a) => a.url && new URL(a.url).pathname === '/cliente/lista') ||
-                abas.find((a) => a.url && a.url.includes('/cliente/lista')) || abas[0];
-      if (aba) {
-        await chrome.windows.update(aba.windowId, { focused: true });
-        const naLista = aba.url && new URL(aba.url).pathname === '/cliente/lista';
-        if (naLista) {
-          await chrome.tabs.update(aba.id, { active: true });
-        } else {
-          // está em outra tela do ADM (ex.: popup/detalhe do cliente): volta para a lista
-          await chrome.tabs.update(aba.id, { active: true, url: ADM_LISTA });
-          await new Promise((r) => setTimeout(r, 300));
-          await esperarCarregar(aba.id);
-        }
+      const { aba } = await abaDaBusca();
+      await chrome.windows.update(aba.windowId, { focused: true });
+      const naLista = aba.url && new URL(aba.url).pathname === '/cliente/lista';
+      if (naLista) {
+        await chrome.tabs.update(aba.id, { active: true });
       } else {
-        aba = await chrome.tabs.create({ url: ADM_LISTA, active: true });
+        await chrome.tabs.update(aba.id, { active: true, url: ADM_LISTA });
+        await new Promise((r) => setTimeout(r, 300));
         await esperarCarregar(aba.id);
       }
       await entregarEmail(aba.id, msg.email);
