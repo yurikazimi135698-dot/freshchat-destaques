@@ -1,32 +1,67 @@
 const ADM_LISTA = 'https://adm.nextfit.com.br/cliente/lista';
 
+// Espera a aba estar no ADM e terminar de carregar (ou desiste depois de 30 s)
+function esperarCarregar(tabId) {
+  return new Promise((ok) => {
+    let feito = false;
+    const pronta = (aba) => aba && aba.status === 'complete' && !aba.pendingUrl && /^https:\/\/adm\.nextfit\.com\.br\//.test(aba.url || '');
+    const fim = () => { if (feito) return; feito = true; chrome.tabs.onUpdated.removeListener(ouvir); clearTimeout(t); ok(); };
+    const ouvir = (id, _info, aba) => { if (id === tabId && pronta(aba)) fim(); };
+    const t = setTimeout(fim, 30000);
+    chrome.tabs.onUpdated.addListener(ouvir);
+    chrome.tabs.get(tabId, (aba) => { if (!chrome.runtime.lastError && pronta(aba)) fim(); });
+  });
+}
+
+// Entrega o email direto para a página da lista (tenta algumas vezes se a página ainda estiver trocando)
+async function entregarEmail(tabId, email) {
+  let erro;
+  for (let i = 0; i < 6; i++) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['adm-busca.js'] });
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (e) => { if (!window.__fcAdmBusca) throw new Error('script não carregou'); window.__fcAdmBusca.buscar(e); },
+        args: [email]
+      });
+      return;
+    } catch (e) {
+      erro = e;
+      await new Promise((r) => setTimeout(r, 700));
+      await esperarCarregar(tabId);
+    }
+  }
+  throw erro;
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg?.tipo !== 'abrirAdm' || !msg.email) return;
   (async () => {
-    // Guarda a busca pendente; o script do ADM lê e executa
-    await chrome.storage.local.set({ admBusca: { email: msg.email, ts: Date.now() } });
-
-    const abas = await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' });
-    if (abas.length) {
-      const aba = abas.find((a) => a.url && a.url.includes('/cliente/lista')) || abas[0];
-      const jaNaLista = aba.url && aba.url.includes('/cliente/lista');
-      await chrome.windows.update(aba.windowId, { focused: true });
-      if (jaNaLista) {
-        await chrome.tabs.update(aba.id, { active: true });
-        // Garante o script na aba (ela pode ter sido aberta antes da extensão ser instalada/recarregada)
-        try {
-          await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['adm-busca.js'] });
-        } catch (e) {
-          // se não deu para injetar, recarrega a página da lista
-          await chrome.tabs.update(aba.id, { url: ADM_LISTA });
+    try {
+      const abas = await chrome.tabs.query({ url: 'https://adm.nextfit.com.br/*' });
+      let aba = abas.find((a) => a.url && new URL(a.url).pathname === '/cliente/lista') ||
+                abas.find((a) => a.url && a.url.includes('/cliente/lista')) || abas[0];
+      if (aba) {
+        await chrome.windows.update(aba.windowId, { focused: true });
+        const naLista = aba.url && new URL(aba.url).pathname === '/cliente/lista';
+        if (naLista) {
+          await chrome.tabs.update(aba.id, { active: true });
+        } else {
+          // está em outra tela do ADM (ex.: popup/detalhe do cliente): volta para a lista
+          await chrome.tabs.update(aba.id, { active: true, url: ADM_LISTA });
+          await new Promise((r) => setTimeout(r, 300));
+          await esperarCarregar(aba.id);
         }
       } else {
-        await chrome.tabs.update(aba.id, { active: true, url: ADM_LISTA });
+        aba = await chrome.tabs.create({ url: ADM_LISTA, active: true });
+        await esperarCarregar(aba.id);
       }
-    } else {
-      await chrome.tabs.create({ url: ADM_LISTA, active: true });
+      await entregarEmail(aba.id, msg.email);
+      responder({ ok: true });
+    } catch (e) {
+      console.warn('[Buscar no ADM]', e);
+      responder({ ok: false, erro: String(e) });
     }
-    responder({ ok: true });
   })();
   return true;
 });

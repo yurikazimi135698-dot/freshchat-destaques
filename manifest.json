@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Freshchat Destaques - Next Fit",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Destaca conversas do Freshchat por regras de última mensagem e tempo de espera, e busca o email do cliente no ADM Next Fit.",
   "icons": {
     "16": "icon16.png",
