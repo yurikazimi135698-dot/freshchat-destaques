@@ -75,16 +75,20 @@
   const resultados = new Map(); // email -> { estado, res }
 
   // Etapa do cliente pela data de início (dd/mm/aaaa), comparando só mês/ano:
-  // - Onboarding: começou no mês atual ou até 3 meses atrás;
+  // - Onboarding: data entre hoje-3 meses (mesmo dia) e hoje, ano incluso;
   // - Renovação: (fora do onboarding) o aniversário cai no mês atual ou nos próximos 2 meses.
   function fcEtapa(desde, hoje) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(desde || '');
     if (!m) return null;
-    const mes = Number(m[2]), ano = Number(m[3]);
-    const mesHoje = hoje.getMonth() + 1, anoHoje = hoje.getFullYear();
-    const mesesAtras = (anoHoje - ano) * 12 + (mesHoje - mes);
-    if (mesesAtras >= 0 && mesesAtras <= 3) return 'Onboarding';
-    if (mesesAtras > 3 && (mes - mesHoje + 12) % 12 <= 2) return 'Renovação';
+    const dia = Number(m[1]), mes = Number(m[2]), ano = Number(m[3]);
+    const data = new Date(ano, mes - 1, dia);
+    const fim = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    // mesma data de 3 meses atrás (ex.: 29/12/2026 -> 29/09/2026; 31/05 -> 28 ou 29/02)
+    const ini = new Date(fim.getFullYear(), fim.getMonth() - 3, 1);
+    ini.setDate(Math.min(fim.getDate(), new Date(ini.getFullYear(), ini.getMonth() + 1, 0).getDate()));
+    if (data >= ini && data <= fim) return 'Onboarding';
+    const mesHoje = hoje.getMonth() + 1;
+    if (data < ini && (mes - mesHoje + 12) % 12 <= 2) return 'Renovação';
     return null;
   }
 
@@ -111,7 +115,7 @@
     const etapas = ['Onboarding', 'Renovação'].filter((e) => comEtapa.some((l) => l.etapa === e));
     const tit = (linhas.length > 1 ? linhas.length + ' unidades com esse email (mais antiga primeiro):\n' : '') +
       comEtapa.map((l) => l.desde + '  #' + l.codigo + (l.empresa ? ' ' + l.empresa : '') + (l.etapa ? '  ← ' + l.etapa.toUpperCase() : '')).join('\n') +
-      (etapas.length ? '\n\nOnboarding = começou há até 3 meses. Renovação = aniversário no mês atual ou nos próximos 2.' : '') +
+      (etapas.length ? '\n\nOnboarding = data entre 3 meses atrás e hoje. Renovação = aniversário no mês atual ou nos próximos 2.' : '') +
       '\n\nClique para consultar de novo.';
     // com etiqueta: mostra a data da unidade que gerou a etiqueta, em vermelho
     if (etapas.length) {
