@@ -126,8 +126,9 @@
     const s = document.createElement('span');
     s.className = 'fc-desde';
     s.dataset.email = email;
-    s.style.cssText = 'display:inline-block;margin:0 0 0 8px;padding:1px 8px;font:600 11px/16px system-ui;' +
-      'border-radius:10px;cursor:pointer;vertical-align:middle;white-space:nowrap;position:relative;top:-1px;';
+    s.style.cssText = 'display:block;width:max-content;max-width:100%;box-sizing:border-box;margin:4px 0 2px 0;' +
+      'padding:2px 8px;font:600 11px/16px system-ui;border-radius:10px;cursor:pointer;' +
+      'white-space:normal;overflow-wrap:anywhere;text-align:left;';
     s.addEventListener('mousedown', (e) => e.stopPropagation(), true);
     s.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); consultar(s.dataset.email, true); }, true);
     return s;
@@ -145,21 +146,44 @@
     return null;
   }
 
+  // Elemento do valor que vem logo depois do rótulo (ex.: o "25" abaixo de tempoBase)
+  function valorDepois(rotuloNode) {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    w.currentNode = rotuloNode;
+    let n;
+    while ((n = w.nextNode())) {
+      if (n.parentElement?.closest('.fc-adm-btn, .fc-desde')) continue;
+      if (!n.nodeValue.trim()) continue;
+      return n.parentElement;
+    }
+    return null;
+  }
+
+  // O selo fica numa LINHA PRÓPRIA logo abaixo do valor de tempoBase.
+  // (Dentro do rótulo o Freshchat cortava o texto com "..." e o selo sumia.)
   function aplicarDesde() {
     const email = emailDaTela();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    const rotulos = [];
+    const valores = [];
     let n;
-    while ((n = w.nextNode())) if (normalizar(n.nodeValue) === 'tempobase' && n.parentElement) rotulos.push(n.parentElement);
-    for (const rotulo of rotulos) {
-      let selo = rotulo.querySelector(':scope > .fc-desde');
+    while ((n = w.nextNode())) {
+      if (normalizar(n.nodeValue) !== 'tempobase' || !n.parentElement) continue;
+      const v = valorDepois(n);
+      if (v && !v.closest('.fc-desde')) valores.push(v);
+    }
+    const usados = new Set();
+    for (const valor of valores) {
+      let selo = valor.nextElementSibling && valor.nextElementSibling.classList.contains('fc-desde') ? valor.nextElementSibling : null;
       if (!email) { if (selo) selo.remove(); continue; }
-      if (!selo) { selo = criarSelo(email); rotulo.appendChild(selo); }
+      if (!selo) { selo = criarSelo(email); valor.after(selo); }
+      usados.add(selo);
       if (selo.dataset.email !== email) selo.dataset.email = email;
       const r = resultados.get(email);
       if (!r) consultar(email, false);
       else pintar(selo, r.res);
     }
+    // tira selos que ficaram em lugar errado (ex.: versões antigas dentro do rótulo)
+    document.querySelectorAll('.fc-desde').forEach((el) => { if (!usados.has(el)) el.remove(); });
   }
 
   let agendado = null;

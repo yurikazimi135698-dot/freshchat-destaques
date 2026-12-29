@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Freshchat Destaques - Next Fit",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "Destaques por regras no Freshchat, avisos por horário e busca do email do cliente no ADM Next Fit.",
   "icons": {
     "16": "icon16.png",
